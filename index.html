@@ -20,6 +20,9 @@
   #keyboard { background:var(--panel); padding-bottom:6px; user-select:none; touch-action:none; }
   #compose { height:30px; line-height:22px; padding:3px 12px 0; font-size:14px; color:var(--accent); white-space:nowrap; overflow:hidden; }
   #compose .lock { display:inline-block; line-height:20px; border-bottom:2px solid currentColor; margin:0 1px; font-weight:600; }
+  #compose .caret { display:inline-block; width:2px; height:20px; margin:0 -1px; vertical-align:middle; background:var(--accent); animation:blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  #compose { cursor:text; font-size:17px; }
   .key .long { position:absolute; top:3px; right:5px; font-size:10px; color:var(--accent); opacity:.8; }
   .key.cross { position:relative; }
   .key.held { background:var(--accent); color:#fff; }
@@ -65,6 +68,12 @@
   #flick { position:absolute; z-index:3; min-width:56px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.3); display:none; pointer-events:none; background:var(--accent); color:#fff; font-size:24px; border-radius:8px; padding:6px 14px; transform:translate(-50%,-100%); }
   #grid { display:none; position:absolute; inset:0; background:var(--panel); padding:6px; overflow-y:auto; flex-wrap:wrap; align-content:flex-start; gap:6px; z-index:2; touch-action:pan-y; }
   #grid .cand { background:var(--key); border-radius:6px; flex:1 0 auto; }
+  /* 安卓输入法模式：只保留键盘部分，高度由外壳决定 */
+  body.ime { height:auto; max-width:none; background:var(--panel); }
+  body.ime header, body.ime #panel, body.ime #output, body.ime #help { display:none; }
+  body.ime.land #main { grid-template-rows:repeat(4,40px); gap:4px; }
+  body.ime.land .key.cross small, body.ime.land .key.cross em { display:none; }
+  body.ime.land #side button { height:32px; }
   #help { font-size:12px; color:var(--sub); padding:6px 12px 0; line-height:1.5; }
 </style>
 </head>
@@ -104,18 +113,19 @@
   const lang = I18N.detect((navigator.languages || [])[0] || navigator.language, new URLSearchParams(location.search).get('lang'));
   const T = I18N.TEXT[lang];
   const out = $('output'), bar = $('bar'), side = $('side'), grid = $('grid'), main = $('main'), flick = $('flick');
+  const ime = window.AndroidIME || null;   // 安卓外壳提供；网页版为 null
   const STORE = 'ja-t9-user';
   const VOICE = 'ja-t9-voice';   // 'long' 长按（默认） | 'key' 右下角浊点键
   let voice = 'long';
-  try { if (localStorage.getItem(VOICE) === 'key') voice = 'key'; } catch (e) {}
-  try { JaT9.loadUser(JSON.parse(localStorage.getItem(STORE))); } catch (e) {}
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(JaT9.user)); } catch (e) {} };
 
   let digits = '';      // 正在组字的按键序列
   let locks = [];       // 已指定的假名
+  let cursor = 0;       // 组字光标：下一个按键插在第几个按键之前
   let cands = [];
   let assoc = [];
   let prev = '';        // 上一个上屏的词
+  let actionLabel = ''; // 安卓：当前输入框的回车动作（发送、搜索等）
   const MODES = ['hira', 'kata', 'num'];
   let mode = 'hira';    // 平假名 / 片假名 / 数字
   const show = text => (mode === 'kata' ? JaT9.toKata(text) : text);   // 按当前模式显示假名
@@ -128,21 +138,27 @@
   }
 
   const APPROX = 'ja-t9-approx';   // 近似匹配开关，默认开
-  try { JaT9.tune.approx = localStorage.getItem(APPROX) !== 'off'; } catch (e) {}
-
   const HOLD = 'ja-t9-hold';       // 长按触发时间（毫秒）
   let holdMs = 200;
-  try {
-    const saved = Number(localStorage.getItem(HOLD));
-    if (saved >= 100 && saved <= 600) holdMs = saved;
-  } catch (e) {}
+
+  function loadSettings() {
+    const read = name => { try { return localStorage.getItem(name); } catch (e) { return null; } };
+    voice = read(VOICE) === 'key' ? 'key' : 'long';
+    JaT9.tune.approx = read(APPROX) !== 'off';
+    const saved = Number(read(HOLD));
+    holdMs = saved >= 100 && saved <= 600 ? saved : 200;
+    try { JaT9.loadUser(JSON.parse(read(STORE))); } catch (e) { JaT9.loadUser(null); }
+  }
+  loadSettings();
 
   // ---------- 文本框 ----------
   function insert(text) {
+    if (ime) { ime.commit(text); return; }
     out.setRangeText(text, out.selectionStart, out.selectionEnd, 'end');
     out.scrollTop = out.scrollHeight;
   }
   function deleteChar() {
+    if (ime) { ime.backspace(); return; }
     let s = out.selectionStart, e = out.selectionEnd;
     if (s === e) {
       if (!s) return;
@@ -154,8 +170,9 @@
   // ---------- 操作 ----------
   function type(key, kana) {   // key: 按键编码；kana: 滑动指定的假名
     if (mode === 'num') { insert(key); prev = ''; assoc = []; render(); return; }
-    locks[digits.length] = kana || null;
-    digits += key;
+    locks.splice(cursor, 0, kana || null);
+    digits = digits.slice(0, cursor) + key + digits.slice(cursor);
+    cursor++;
     assoc = [];
     render();
   }
@@ -166,6 +183,7 @@
     prev = c.surface;
     digits = digits.slice(c.len);
     locks = locks.slice(c.len);
+    cursor = digits.length;
     assoc = digits ? [] : JaT9.associations(c.surface);
     render();
   }
@@ -181,17 +199,20 @@
   function mark(symbol) {
     if (mode === 'num') { if (symbol) insert(symbol); return; }
     if (!digits) return;
-    const i = digits.length - 1;
+    const i = cursor - 1;
+    if (i < 0) return;
     const next = JaT9.modify(digits[i], locks[i]?.length === 1 ? locks[i] : null);
     if (!next) return;
-    digits = digits.slice(0, i) + next[0];
+    digits = digits.slice(0, i) + next[0] + digits.slice(i + 1);
     locks[i] = next[1];
     render();
   }
   function backspace() {
     if (digits) {
-      digits = digits.slice(0, -1);
-      locks.length = digits.length;
+      if (!cursor) return;        // 光标在最前面，前面没有可删的
+      cursor--;
+      digits = digits.slice(0, cursor) + digits.slice(cursor + 1);
+      locks.splice(cursor, 1);
     } else {
       deleteChar();
       prev = '';
@@ -211,7 +232,7 @@
     if (digits) {           // 组字中按回车：按假名原样上屏
       const kana = cands.find(c => c.kind === 'kana');
       if (cands.length) pick(mode === 'kata' ? cands[0] : kana || cands[0], false);   // 原样上屏假名不记入
-    } else { insert('\n'); reset(); }
+    } else { ime ? ime.enter() : insert('\n'); reset(); }
   }
 
   // ---------- 渲染 ----------
@@ -237,9 +258,16 @@
   function renderSide() {
     const items = [];
     let pos = -1;   // 第一个还没指定假名的位置
-    for (let i = 0; i < digits.length; i++) if (!locks[i] || locks[i].length > 1) { pos = i; break; }
+    let options = locks;
+    if (digits && cursor < digits.length) {   // 光标移到中间：给光标前的字重新选读音
+      pos = Math.max(cursor - 1, 0);
+      options = locks.slice();
+      options[pos] = null;
+    } else {
+      for (let i = 0; i < digits.length; i++) if (!locks[i] || locks[i].length > 1) { pos = i; break; }
+    }
     if (digits && pos >= 0) {
-      for (const k of JaT9.rankKana(digits, locks, pos)) items.push([show(k), () => { locks[pos] = k; render(); }]);
+      for (const k of JaT9.rankKana(digits, options, pos)) items.push([show(k), () => { locks[pos] = k; render(); }]);
     } else if (!digits) {
       const symbols = mode === 'num' ? ['.', ',', '-', '+', ':', '/', '%', '¥'] : ['、', '。', '？', '！', '…', '「', '」', 'ー', '〜'];
       for (const p of symbols) items.push([p, () => punct(p)]);
@@ -253,6 +281,7 @@
     side.scrollTop = 0;
   }
   function render() {
+    cursor = Math.min(cursor, digits.length);
     cands = JaT9.candidates(digits, locks);
     if (mode === 'kata') cands = kataOnly(cands);
     // 预读行与首个覆盖全部按键的候选保持一致（联想词只取已输入的部分）
@@ -267,16 +296,63 @@
       const i = added ? -1 : at++;
       const span = document.createElement('span');
       span.textContent = show(k);
+      span.dataset.key = i;
       if (locks[i]) span.className = locks[i].length > 1 ? 'wavy' : 'lock';
       return span;
     }));
+    placeCaret();
     fill(bar);
     bar.scrollLeft = 0;
     renderSide();
     if (grid.style.display === 'flex') fill(grid);
-    $('enter').textContent = digits ? T.confirm : T.newline;
+    $('enter').textContent = digits ? T.confirm : actionLabel || T.newline;
     $('space').textContent = mode === 'num' ? T.space : voice === 'key' ? '゛゜小' : digits ? T.select : T.space;
     $('clear').textContent = digits ? T.clear : T.dismiss;
+  }
+
+  // ---------- 组字光标 ----------
+  function placeCaret() {
+    const box = $('compose');
+    box.querySelector('.caret')?.remove();
+    if (!digits) return;
+    const caret = document.createElement('i');
+    caret.className = 'caret';
+    box.insertBefore(caret, [...box.children].find(el => Number(el.dataset.key) >= cursor) || null);
+    // 读音超出一行时，保持光标可见
+    const c = caret.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (c.right > b.right - 16) box.scrollLeft += c.right - b.right + 16;
+    else if (c.left < b.left + 16) box.scrollLeft -= b.left + 16 - c.left;
+  }
+  function moveCursor(to) {
+    to = Math.max(0, Math.min(to, digits.length));
+    if (to === cursor) return;
+    cursor = to;
+    placeCaret();
+    renderSide();
+  }
+  function cursorAt(x) {   // 离点击位置最近的字间隙
+    let at = 0;
+    for (const el of $('compose').children) {
+      const key = Number(el.dataset.key ?? -1);
+      if (key < 0) continue;
+      const r = el.getBoundingClientRect();
+      if (x < r.left + r.width / 2) return key;
+      at = key + 1;
+    }
+    return at;
+  }
+  {
+    const box = $('compose');
+    let dragging = false;
+    box.onpointerdown = e => {
+      e.preventDefault();
+      if (!digits) return;
+      dragging = true;
+      box.setPointerCapture(e.pointerId);
+      moveCursor(cursorAt(e.clientX));
+    };
+    box.onpointermove = e => { if (dragging) moveCursor(cursorAt(e.clientX)); };
+    box.onpointerup = box.onpointercancel = () => { dragging = false; };
   }
 
   // ---------- 按键 ----------
@@ -392,6 +468,7 @@
       bindKana(b, arg);
     }
     else {
+      if (kind === 'back') b.id = 'back';
       if (kind === 'mode') b.id = 'mode';
       if (['space', 'clear', 'enter'].includes(kind)) { span.id = kind; span.lang = T.htmlLang; }
       b.onpointerdown = e => e.preventDefault();
@@ -402,6 +479,21 @@
       }[kind];
     }
     main.append(b);
+  }
+
+  if (ime) {
+    const b = $('back');
+    let wait = 0, repeat = 0;
+    const stop = () => { clearTimeout(wait); clearInterval(repeat); };
+    b.onclick = null;
+    b.onpointerdown = e => {
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      stop();
+      backspace();
+      wait = setTimeout(() => { repeat = setInterval(backspace, 60); }, 350);
+    };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = stop;
   }
 
   function applyVoice() {
@@ -488,9 +580,25 @@
     else if (e.key === '-' || e.key === '*') mark(e.key);
     else if (e.key === 'Enter') enter();
     else if (e.key === 'Escape') reset();
+    else if (e.key === 'ArrowLeft' && digits) moveCursor(cursor - 1);
+    else if (e.key === 'ArrowRight' && digits) moveCursor(cursor + 1);
     else return;
     e.preventDefault();
   });
+
+  // ---------- 安卓输入法 ----------
+  if (ime) {
+    document.body.classList.add('ime');
+    // 每次弹出键盘时由外壳调用
+    window.imeStart = (action, landscape) => {
+      document.body.classList.toggle('land', landscape);
+      actionLabel = ['send', 'search', 'go', 'next', 'done'].includes(action) ? T[action] : '';
+      loadSettings();
+      digits = ''; locks = []; assoc = []; prev = '';
+      grid.style.display = 'none';
+      applyVoice();
+    };
+  }
 
   // ---------- 界面语言 ----------
   document.documentElement.lang = T.htmlLang;
@@ -501,9 +609,11 @@
   $('info').textContent = T.loading;
   applyMode();
   applyVoice();
+  if (!ime) out.focus();
   JaT9.load(window.MOZC, window.CORPUS).then(() => {
     $('info').textContent = `${T.name} · ${T.words(JaT9.size().toLocaleString(T.htmlLang))}`;
     render();
+    if (ime) ime.ready();
   }).catch(e => { $('info').textContent = T.loadFailed + e.message; });
 })();
 </script>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Japanese 9-Key</string>
+    <string name="enable">1. Enable the keyboard</string>
+    <string name="choose">2. Switch keyboard</string>
+    <string name="test_hint">Try typing here</string>
+</resources>
