@@ -89,6 +89,7 @@
   <label><input type="radio" name="voice" value="key"> <span data-t="voiceKey"></span></label>
   <label id="holdRow" class="slider"><span data-t="holdTime"></span><input type="range" id="hold" min="100" max="600" step="20"><output id="holdValue"></output></label>
   <label class="sep"><input type="checkbox" id="approx"> <span data-t="approx"></span></label>
+  <label><input type="checkbox" id="phoneOrder"> <span data-t="phoneOrder"></span></label>
 </div>
 <textarea id="output" lang="ja" inputmode="none"></textarea>
 
@@ -141,6 +142,11 @@
   const APPROX = 'ja-t9-approx';   // 近似匹配开关，默认开
   const HOLD = 'ja-t9-hold';       // 长按触发时间（毫秒）
   let holdMs = 200;
+  const ORDER = 'ja-t9-order';     // 数字顺序：'pad' 电脑小键盘（网页默认）| 'phone' 手机（安卓默认）
+  const inApp = location.href.startsWith('file:///android_asset/');
+  let numpad = !inApp;
+  // 按键编码固定按 あ=1 … ら=9；小键盘顺序下，键面数字上下两排对调。这个换算正反通用
+  const digit = code => (numpad && '123789'.includes(code) ? '789123'['123789'.indexOf(code)] : code);
 
   function loadSettings() {
     const read = name => { try { return localStorage.getItem(name); } catch (e) { return null; } };
@@ -148,6 +154,7 @@
     JaT9.tune.approx = read(APPROX) !== 'off';
     const saved = Number(read(HOLD));
     holdMs = saved >= 100 && saved <= 600 ? saved : 200;
+    numpad = read(ORDER) ? read(ORDER) === 'pad' : !inApp;
     try { JaT9.loadUser(JSON.parse(read(STORE))); } catch (e) { JaT9.loadUser(null); }
   }
   loadSettings();
@@ -170,7 +177,7 @@
 
   // ---------- 操作 ----------
   function type(key, kana) {   // key: 按键编码；kana: 滑动指定的假名
-    if (mode === 'num') { insert(key); prev = ''; assoc = []; render(); return; }
+    if (mode === 'num') { insert(digit(key)); prev = ''; assoc = []; render(); return; }
     locks.splice(cursor, 0, kana || null);
     digits = digits.slice(0, cursor) + key + digits.slice(cursor);
     cursor++;
@@ -464,7 +471,7 @@
       }
       const num = document.createElement('em');
       num.className = 'num';
-      num.textContent = arg;
+      b.dataset.code = arg;
       b.append(num);
       bindKana(b, arg);
     }
@@ -524,6 +531,13 @@
   };
   $('hold').onchange = () => $('hold').blur();
   showHold();
+  $('phoneOrder').checked = !numpad;
+  $('phoneOrder').onchange = () => {
+    numpad = !$('phoneOrder').checked;
+    try { localStorage.setItem(ORDER, numpad ? 'pad' : 'phone'); } catch (e) {}
+    $('phoneOrder').blur();
+    applyMode();
+  };
   $('approx').checked = JaT9.tune.approx;
   $('approx').onchange = () => {
     JaT9.tune.approx = $('approx').checked;
@@ -537,12 +551,13 @@
   function applyMode() {
     main.classList.toggle('mode-num', mode === 'num');
     for (const b of main.querySelectorAll('.key.cross')) {
-      const key = b.querySelector('.num').textContent;
+      const label = digit(b.dataset.code);
+      b.querySelector('.num').textContent = label;
       for (const el of b.querySelectorAll('span, small')) {
         el.dataset.hira ||= el.textContent;
         el.textContent = show(el.dataset.hira);
       }
-      if (mode === 'num') b.querySelector('span').textContent = key;
+      if (mode === 'num') b.querySelector('span').textContent = label;
       b.querySelector('.num').style.display = mode === 'num' ? 'none' : '';
     }
     $('mode').firstChild.replaceChildren(...['あ', 'ア', '1'].map((label, i) => {
@@ -575,7 +590,7 @@
 
   document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    if (/^[0-9]$/.test(e.key)) type(e.key);
+    if (/^[0-9]$/.test(e.key)) type(digit(e.key));
     else if (e.key === 'Backspace') backspace();
     else if (e.key === ' ') space();
     else if (e.key === '-' || e.key === '*') mark(e.key);
@@ -597,6 +612,7 @@
       loadSettings();
       digits = ''; locks = []; assoc = []; prev = '';
       grid.style.display = 'none';
+      applyMode();
       applyVoice();
     };
   }
