@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>日语九键输入法</title>
+<style>
+  :root { --bg:#eceef2; --panel:#d5d8df; --key:#fff; --fn:#b9bec8; --text:#1c1d21; --sub:#6b7080; --accent:#2f6fed; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141518; --panel:#202227; --key:#3a3d45; --fn:#2b2e35; --text:#f1f2f4; --sub:#9298a6; --accent:#6c9cff; }
+  }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  body { font-family:-apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; background:var(--bg); color:var(--text);
+         height:100vh; height:100dvh; display:flex; flex-direction:column; max-width:480px; margin:0 auto; overflow:hidden; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:10px 12px 6px; font-size:13px; color:var(--sub); }
+  header { flex-wrap:wrap; gap:2px 8px; }
+  header button { border:0; background:none; color:var(--accent); font:inherit; cursor:pointer; padding:4px 8px; }
+  #output { flex:1; min-height:60px; margin:0 12px 8px; padding:12px; background:var(--key); border:0; border-radius:10px;
+            font:inherit; font-size:19px; line-height:1.6; color:var(--text); resize:none; outline:none; }
+  #keyboard { background:var(--panel); padding-bottom:6px; user-select:none; touch-action:none; }
+  #compose { height:24px; padding:3px 12px 0; font-size:14px; color:var(--accent); white-space:nowrap; overflow:hidden; }
+  #compose .lock { display:inline-block; line-height:1.1; border-bottom:2px solid currentColor; margin:0 1px; font-weight:600; }
+  .key .long { position:absolute; top:3px; right:5px; font-size:10px; color:var(--accent); opacity:.8; }
+  .key.cross { position:relative; }
+  .key.held { background:var(--accent); color:#fff; }
+  .key.held small { color:#fff; }
+  #panel { margin:0 12px 8px; padding:10px 12px; background:var(--key); border-radius:10px; font-size:14px; line-height:2; }
+  #panel[hidden] { display:none; }
+  #panel label { display:block; cursor:pointer; }
+  body.voice-key .key .long { display:none; }
+  #panel .sep { margin-top:6px; padding-top:6px; border-top:1px solid var(--panel); line-height:1.6; }
+  .cand sup { font-size:10px; font-weight:400; color:var(--sub); border:1px solid currentColor; border-radius:3px; padding:0 1px; margin-left:2px; line-height:1.2; }
+  #barRow { display:flex; align-items:center; height:44px; }
+  #bar { flex:1; display:flex; gap:2px; overflow-x:auto; padding:0 6px; scrollbar-width:none; touch-action:pan-x; }
+  #bar::-webkit-scrollbar { display:none; }
+  .cand { flex:none; border:0; background:none; color:var(--text); font:inherit; font-size:18px; padding:8px 11px; cursor:pointer; white-space:nowrap; }
+  .cand.first { color:var(--accent); font-weight:600; }
+  .cand.assoc { color:var(--sub); }
+  #more { border:0; background:none; color:var(--sub); font-size:18px; width:40px; height:100%; cursor:pointer; }
+  #main { position:relative; display:grid; grid-template-columns:.8fr repeat(3,1fr) .9fr; grid-template-rows:repeat(4,64px); gap:6px; padding:0 6px; }
+  #side { grid-column:1; grid-row:1 / 4; overflow-y:auto; background:var(--fn); border-radius:7px; scrollbar-width:none; touch-action:pan-y; }
+  #side button { display:block; width:100%; height:40px; border:0; border-bottom:1px solid var(--panel); background:none; color:var(--text); font:inherit; font-size:17px; cursor:pointer; }
+  .key { border:0; border-radius:7px; background:var(--key); color:var(--text); font:inherit; font-size:20px; cursor:pointer;
+         box-shadow:0 1px 0 rgba(0,0,0,.28); display:flex; flex-direction:column; align-items:center; justify-content:center; touch-action:none; }
+  .key small { font-size:10px; color:var(--sub); letter-spacing:1px; }
+  /* 假名键：中间是点按，四周是对应方向的滑动 */
+  .key.cross { display:grid; grid-template:repeat(3,1fr) / repeat(3,1fr); place-items:center; padding:3px 6px; }
+  .cross span { grid-area:2 / 2; line-height:1; }
+  .cross small { font-size:12px; line-height:1; letter-spacing:0; }
+  .cross .d1 { grid-area:2 / 1; } .cross .d2 { grid-area:1 / 2; } .cross .d3 { grid-area:2 / 3; } .cross .d4 { grid-area:3 / 2; }
+  .key.fn { background:var(--fn); font-size:16px; }
+  .key:active, .key.press { filter:brightness(.88); }
+  #flick { position:absolute; z-index:3; min-width:56px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.3); display:none; pointer-events:none; background:var(--accent); color:#fff; font-size:24px; border-radius:8px; padding:6px 14px; transform:translate(-50%,-100%); }
+  #grid { display:none; position:absolute; inset:0; background:var(--panel); padding:6px; overflow-y:auto; flex-wrap:wrap; align-content:flex-start; gap:6px; z-index:2; touch-action:pan-y; }
+  #grid .cand { background:var(--key); border-radius:6px; flex:1 0 auto; }
+  #help { font-size:12px; color:var(--sub); padding:6px 12px 0; line-height:1.5; }
+</style>
+</head>
+<body>
+<header>
+  <span id="info"></span>
+  <span><button id="settings" data-t="settings"></button><button id="copy" data-t="copy"></button><button id="wipe" data-t="wipe"></button><button id="forget" data-t="forget"></button></span>
+</header>
+<div id="panel" hidden>
+  <div data-t="voiceTitle"></div>
+  <label><input type="radio" name="voice" value="long"> <span data-t="voiceLong"></span></label>
+  <label><input type="radio" name="voice" value="key"> <span data-t="voiceKey"></span></label>
+  <label class="sep"><input type="checkbox" id="approx"> <span data-t="approx"></span></label>
+</div>
+<textarea id="output" lang="ja" inputmode="none"></textarea>
+
+<div id="keyboard">
+  <div id="compose" lang="ja"></div>
+  <div id="barRow" lang="ja"><div id="bar"></div><button id="more" title="展开候选">▾</button></div>
+  <div id="main" lang="ja">
+    <div id="side"></div>
+    <div id="grid"></div>
+    <div id="flick"></div>
+  </div>
+  <div id="help"></div>
+</div>
+
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="mozc-data.js"></script>
+<script src="corpus-data.js"></script>
+<script src="engine.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const lang = I18N.detect((navigator.languages || [])[0] || navigator.language, new URLSearchParams(location.search).get('lang'));
+  const T = I18N.TEXT[lang];
+  const out = $('output'), bar = $('bar'), side = $('side'), grid = $('grid'), main = $('main'), flick = $('flick');
+  const STORE = 'ja-t9-user';
+  const VOICE = 'ja-t9-voice';   // 'long' 长按（默认） | 'key' 右下角浊点键
+  let voice = 'long';
+  try { if (localStorage.getItem(VOICE) === 'key') voice = 'key'; } catch (e) {}
+  try { JaT9.loadUser(JSON.parse(localStorage.getItem(STORE))); } catch (e) {}
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(JaT9.user)); } catch (e) {} };
+
+  let digits = '';      // 正在组字的按键序列
+  let locks = [];       // 已指定的假名
+  let cands = [];
+  let assoc = [];
+  let prev = '';        // 上一个上屏的词
+
+  const APPROX = 'ja-t9-approx';   // 近似匹配开关，默认开
+  try { JaT9.tune.approx = localStorage.getItem(APPROX) !== 'off'; } catch (e) {}
+
+  // ---------- 文本框 ----------
+  function insert(text) {
+    out.setRangeText(text, out.selectionStart, out.selectionEnd, 'end');
+    out.scrollTop = out.scrollHeight;
+  }
+  function deleteChar() {
+    let s = out.selectionStart, e = out.selectionEnd;
+    if (s === e) {
+      if (!s) return;
+      s -= Array.from(out.value.slice(0, s)).pop().length;
+    }
+    out.setRangeText('', s, e, 'end');
+  }
+
+  // ---------- 操作 ----------
+  function type(key, kana) {   // key: 按键编码；kana: 滑动指定的假名
+    locks[digits.length] = kana || null;
+    digits += key;
+    assoc = [];
+    render();
+  }
+  function pick(c, remember = true) {
+    insert(c.surface);
+    if (remember) JaT9.learn(prev, c.surface, c.reading, digits.slice(0, c.len), c.similar);
+    save();
+    prev = c.surface;
+    digits = digits.slice(c.len);
+    locks = locks.slice(c.len);
+    assoc = digits ? [] : JaT9.associations(c.surface);
+    render();
+  }
+  function pickAssoc(s) {
+    insert(s);
+    JaT9.learn(prev, s);
+    save();
+    prev = s;
+    assoc = JaT9.associations(s);
+    render();
+  }
+  // 电脑键盘用：把刚按的那个假名改成浊音 / 半浊音 / 小假名
+  function mark() {
+    if (!digits) return;
+    const i = digits.length - 1;
+    const next = JaT9.modify(digits[i], locks[i]);
+    if (!next) return;
+    digits = digits.slice(0, i) + next[0];
+    locks[i] = next[1];
+    render();
+  }
+  function backspace() {
+    if (digits) {
+      digits = digits.slice(0, -1);
+      locks.length = digits.length;
+    } else {
+      deleteChar();
+      prev = '';
+    }
+    assoc = [];
+    render();
+  }
+  function reset() { digits = ''; locks = []; assoc = []; prev = ''; render(); }
+  function punct(p) {
+    if (digits && cands[0]) pick(cands[0]);
+    insert(p);
+    prev = ''; assoc = [];
+    render();
+  }
+  function space() { digits ? cands[0] && pick(cands[0]) : insert('　'); }
+  function enter() {
+    if (digits) {           // 组字中按回车：按假名原样上屏
+      const kana = cands.find(c => c.kind === 'kana');
+      if (cands.length) pick(kana || cands[0], false);   // 原样上屏假名不记入
+    } else { insert('\n'); reset(); }
+  }
+
+  // ---------- 渲染 ----------
+  function candButton(label, cls, fn, similar) {
+    const b = document.createElement('button');
+    b.className = 'cand ' + cls;
+    b.textContent = label;
+    if (similar) {
+      const mark = document.createElement('sup');
+      mark.textContent = T.similarMark;
+      mark.lang = T.htmlLang;
+      b.append(mark);
+      b.title = T.similarTip;
+    }
+    b.onclick = () => { grid.style.display = 'none'; fn(); };
+    return b;
+  }
+  function fill(box) {
+    box.replaceChildren(...(digits
+      ? cands.map((c, i) => candButton(c.surface, i === 0 ? 'first' : '', () => pick(c), c.similar))
+      : assoc.map(s => candButton(s, 'assoc', () => pickAssoc(s)))));
+  }
+  function renderSide() {
+    const items = [];
+    let pos = -1;   // 第一个还没指定假名的位置
+    for (let i = 0; i < digits.length; i++) if (!locks[i]) { pos = i; break; }
+    if (digits && pos >= 0) {
+      for (const k of JaT9.rankKana(digits, locks, pos)) items.push([k, () => { locks[pos] = k; render(); }]);
+    } else if (!digits) {
+      for (const p of ['、', '。', '？', '！', '…', '「', '」', 'ー', '〜']) items.push([p, () => punct(p)]);
+    }
+    side.replaceChildren(...items.map(([label, fn]) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.onclick = fn;
+      return b;
+    }));
+    side.scrollTop = 0;
+  }
+  function render() {
+    cands = JaT9.candidates(digits, locks);
+    // 预读行与首个覆盖全部按键的候选保持一致（联想词只取已输入的部分）
+    const full = cands.find(c => c.len === digits.length);
+    // 已经指定的假名（左栏点选或滑动输入）加下划线
+    // 联想词只显示已输入部分；补过「っ」的词读音比按键长，整个显示
+    const reading = full ? (full.kind === 'predict' ? full.reading.slice(0, digits.length) : full.reading) : '';
+    let extra = reading.length - digits.length, at = 0;
+    $('compose').replaceChildren(...Array.from(reading, k => {
+      const added = k === 'っ' && extra > 0 && locks[at] !== 'っ';
+      if (added) extra--;
+      const i = added ? -1 : at++;
+      const span = document.createElement('span');
+      span.textContent = k;
+      if (locks[i]) span.className = 'lock';
+      return span;
+    }));
+    fill(bar);
+    bar.scrollLeft = 0;
+    renderSide();
+    if (grid.style.display === 'flex') fill(grid);
+    $('enter').textContent = digits ? T.confirm : T.newline;
+    $('space').textContent = voice === 'key' ? '゛゜小' : digits ? T.select : T.space;
+    $('clear').textContent = digits ? T.clear : T.dismiss;
+  }
+
+  // ---------- 按键 ----------
+  const KEYS = [
+    // [列, 行, 标签, 副标签, 类型, 参数]
+    [2, 1, 'あ', '', 'kana', '1'], [3, 1, 'か', '', 'kana', '2'], [4, 1, 'さ', '', 'kana', '3'],
+    [2, 2, 'た', '', 'kana', '4'], [3, 2, 'な', '', 'kana', '5'], [4, 2, 'は', '', 'kana', '6'],
+    [2, 3, 'ま', '', 'kana', '7'], [3, 3, 'や', '', 'kana', '8'], [4, 3, 'ら', '', 'kana', '9'],
+    [2, 4, '、。', '？！', 'punct'], [3, 4, 'わ', '', 'kana', '0'], [4, 4, '空格', '', 'space'],
+    [5, 1, '⌫', '', 'back'], [5, 2, '重输', '', 'clear'], [5, '3 / 5', '换行', '', 'enter'], [1, 4, 'カナ', '', 'kata']
+  ];
+  // 滑动方向对应的段：中、左、上、右、下
+  const FLICK = {
+    '1': 'あいうえお', '2': 'かきくけこ', '3': 'さしすせそ', '4': 'たちつてと', '5': 'なにぬねの',
+    '6': 'はひふへほ', '7': 'まみむめも', '8': 'や ゆ よ', '9': 'らりるれろ', '0': 'わをんー '
+  };
+
+  function direction(dx, dy) {
+    if (Math.hypot(dx, dy) < 18) return 0;
+    if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 1 : 3;
+    return dy < 0 ? 2 : 4;
+  }
+
+  // 长按后的编码和浮框提示
+  const LONG = {
+    '1': ['a', '小'], '2': ['b', '゛'], '3': ['c', '゛'], '4': ['d', '゛小'],
+    '6': ['f', '゛゜'], '8': ['h', '小'], '0': ['i', '小']
+  };
+  const HOLD_MS = 300;
+
+  function bindKana(el, key) {
+    let start = null, timer = 0, held = false;
+    const long = LONG[key];
+    const kanaAt = e => {
+      if (held) return null;        // 长按之后手指移动不起作用
+      const d = direction(e.clientX - start.x, e.clientY - start.y);
+      const k = d ? FLICK[key][d] : null;
+      return k && k !== ' ' ? k : null;
+    };
+    const bubble = text => {
+      flick.style.display = text ? 'block' : 'none';
+      if (!text) return;
+      flick.textContent = text;
+      flick.style.left = el.offsetLeft + el.offsetWidth / 2 + 'px';
+      flick.style.top = el.offsetTop + 'px';
+    };
+    const finish = () => {
+      clearTimeout(timer);
+      start = null;
+      el.classList.remove('press', 'held');
+      bubble('');
+    };
+    el.onpointerdown = e => {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      start = { x: e.clientX, y: e.clientY };
+      held = false;
+      el.classList.add('press');
+      if (long && voice === 'long') timer = setTimeout(() => {
+        held = true;
+        el.classList.add('held');
+        bubble(long[1]);
+      }, HOLD_MS);
+    };
+    el.onpointermove = e => {
+      if (!start) return;
+      const k = kanaAt(e);
+      if (direction(e.clientX - start.x, e.clientY - start.y) && !held) clearTimeout(timer);
+      bubble(k || (held ? long[1] : ''));
+    };
+    el.onpointerup = e => {
+      if (!start) return;
+      const k = kanaAt(e);
+      const code = held ? long[0] : key;
+      finish();
+      type(k ? JaT9.keysOf(k) : code, k);
+    };
+    el.onpointercancel = finish;
+    el.oncontextmenu = e => e.preventDefault();
+    el.onclick = e => { if (e.detail === 0) type(key); };   // 键盘无障碍触发
+  }
+
+  for (const [col, row, label, sub, kind, arg] of KEYS) {
+    const b = document.createElement('button');
+    b.className = 'key' + (kind === 'kana' ? '' : ' fn');
+    b.style.gridColumn = col;
+    b.style.gridRow = row;
+    const span = document.createElement('span');
+    span.textContent = label;
+    b.append(span);
+    if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); }
+    if (kind === 'kana') {
+      b.classList.add('cross');
+      for (let d = 1; d <= 4; d++) {
+        if (!FLICK[arg][d].trim()) continue;
+        const s = document.createElement('small');
+        s.className = 'd' + d;
+        s.textContent = FLICK[arg][d];
+        b.append(s);
+      }
+      if (LONG[arg] && LONG[arg][1]) {
+        const s = document.createElement('em');
+        s.className = 'long';
+        s.textContent = LONG[arg][1];
+        b.append(s);
+      }
+      bindKana(b, arg);
+    }
+    else {
+      if (['space', 'clear', 'enter'].includes(kind)) { span.id = kind; span.lang = T.htmlLang; }
+      b.onpointerdown = e => e.preventDefault();
+      b.onclick = {
+        space: () => (voice === 'key' ? mark() : space()), enter, back: backspace, clear: reset,
+        punct: () => { if (digits && cands[0]) pick(cands[0]); assoc = ['、', '。', '？', '！', '…', '「', '」']; prev = ''; render(); },
+        kata: () => {
+          if (!digits) return;
+          const c = cands.find(c => c.kind === 'kana');
+          if (c) pick({ ...c, surface: JaT9.toKata(c.reading) });
+        }
+      }[kind];
+    }
+    main.append(b);
+  }
+
+  function applyVoice() {
+    document.body.classList.toggle('voice-key', voice === 'key');
+    document.querySelector(`input[name=voice][value=${voice}]`).checked = true;
+    $('help').textContent = (voice === 'long' ? T.helpLong : T.helpKey) + ' ' + T.helpKeys;
+    render();
+  }
+  $('settings').onclick = () => { $('panel').hidden = !$('panel').hidden; };
+  for (const radio of document.querySelectorAll('input[name=voice]')) {
+    radio.onchange = () => {
+      voice = radio.value;
+      try { localStorage.setItem(VOICE, voice); } catch (e) {}
+      radio.blur();
+      applyVoice();
+    };
+  }
+
+  $('approx').checked = JaT9.tune.approx;
+  $('approx').onchange = () => {
+    JaT9.tune.approx = $('approx').checked;
+    try { localStorage.setItem(APPROX, JaT9.tune.approx ? 'on' : 'off'); } catch (e) {}
+    $('approx').blur();
+    render();
+  };
+
+  $('more').onclick = () => {
+    const open = grid.style.display !== 'flex';
+    grid.style.display = open ? 'flex' : 'none';
+    if (open) fill(grid);
+  };
+  $('copy').onclick = () => { out.select(); navigator.clipboard?.writeText(out.value).catch(() => document.execCommand('copy')); out.setSelectionRange(out.value.length, out.value.length); };
+  $('wipe').onclick = () => { out.value = ''; reset(); };
+  $('forget').onclick = () => { try { localStorage.removeItem(STORE); } catch (e) {} JaT9.loadUser(null); reset(); };
+
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (/^[0-9]$/.test(e.key)) type(e.key);
+    else if (e.key === 'Backspace') backspace();
+    else if (e.key === ' ') space();
+    else if (e.key === '-' || e.key === '*') mark();
+    else if (e.key === 'Enter') enter();
+    else if (e.key === 'Escape') reset();
+    else return;
+    e.preventDefault();
+  });
+
+  // ---------- 界面语言 ----------
+  document.documentElement.lang = T.htmlLang;
+  document.title = T.title;
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = T[el.dataset.t];
+  $('output').placeholder = T.placeholder;
+  $('more').title = T.more;
+  $('info').textContent = T.loading;
+  applyVoice();
+  JaT9.load(window.MOZC, window.CORPUS).then(() => {
+    $('info').textContent = `${T.name} · ${T.words(JaT9.size().toLocaleString(T.htmlLang))}`;
+    render();
+  }).catch(e => { $('info').textContent = T.loadFailed + e.message; });
+})();
+</script>
+</body>
+</html>

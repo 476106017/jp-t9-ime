@@ -1,0 +1,10 @@
+corpus-data.js 是从以下语料统计出的词频与相邻词搭配次数（不含原句）：
+
+1. Tatoeba 日语例句  https://tatoeba.org
+   授权: CC BY 2.0 FR  https://creativecommons.org/licenses/by/2.0/fr/
+
+2. RealPersonaChat（名古屋大学对话系统相关研究组）  https://github.com/nu-dialogue/real-persona-chat
+   授权: CC BY-SA 4.0  https://creativecommons.org/licenses/by-sa/4.0/
+
+改动: 用 Mozc 词库分词后只保留统计数字，并去掉出现少于 3 次的项目。
+因 RealPersonaChat 要求相同方式共享，corpus-data.js 按 CC BY-SA 4.0 提供。
