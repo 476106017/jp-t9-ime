@@ -29,6 +29,13 @@
   #panel label { display:block; cursor:pointer; }
   body.voice-key .key .long { display:none; }
   #panel .sep { margin-top:6px; padding-top:6px; border-top:1px solid var(--panel); line-height:1.6; }
+  .key .num { position:absolute; top:3px; left:6px; font-size:10px; font-style:normal; color:var(--sub); opacity:.8; }
+  .key.held .num { color:#fff; }
+  #main.mode-num .key.cross small, #main.mode-num .key.cross em { display:none; }
+  #main.mode-num .key.cross span { font-size:26px; }
+  #mode span { flex-direction:row; }
+  #mode b { font-weight:400; color:var(--sub); font-size:14px; padding:0 2px; }
+  #mode b.on { color:var(--accent); font-weight:700; font-size:18px; }
   .cand sup { font-size:10px; font-weight:400; color:var(--sub); border:1px solid currentColor; border-radius:3px; padding:0 1px; margin-left:2px; line-height:1.2; }
   #barRow { display:flex; align-items:center; height:44px; }
   #bar { flex:1; display:flex; gap:2px; overflow-x:auto; padding:0 6px; scrollbar-width:none; touch-action:pan-x; }
@@ -103,6 +110,16 @@
   let cands = [];
   let assoc = [];
   let prev = '';        // 上一个上屏的词
+  const MODES = ['hira', 'kata', 'num'];
+  let mode = 'hira';    // 平假名 / 片假名 / 数字
+  const show = text => (mode === 'kata' ? JaT9.toKata(text) : text);   // 按当前模式显示假名
+
+  // 片假名模式：候选一律给片假名（词库里本来就是片假名的词保持原样）
+  function kataOnly(list) {
+    const seen = new Set();
+    return list.map(c => ({ ...c, surface: /^[ァ-ヴー]+$/.test(c.surface) ? c.surface : JaT9.toKata(c.reading) }))
+      .filter(c => !seen.has(c.surface) && seen.add(c.surface));
+  }
 
   const APPROX = 'ja-t9-approx';   // 近似匹配开关，默认开
   try { JaT9.tune.approx = localStorage.getItem(APPROX) !== 'off'; } catch (e) {}
@@ -123,12 +140,13 @@
 
   // ---------- 操作 ----------
   function type(key, kana) {   // key: 按键编码；kana: 滑动指定的假名
+    if (mode === 'num') { insert(key); prev = ''; assoc = []; render(); return; }
     locks[digits.length] = kana || null;
     digits += key;
     assoc = [];
     render();
   }
-  function pick(c, remember = true) {
+  function pick(c, remember = mode !== 'kata') {
     insert(c.surface);
     if (remember) JaT9.learn(prev, c.surface, c.reading, digits.slice(0, c.len), c.similar);
     save();
@@ -147,7 +165,8 @@
     render();
   }
   // 电脑键盘用：把刚按的那个假名改成浊音 / 半浊音 / 小假名
-  function mark() {
+  function mark(symbol) {
+    if (mode === 'num') { if (symbol) insert(symbol); return; }
     if (!digits) return;
     const i = digits.length - 1;
     const next = JaT9.modify(digits[i], locks[i]);
@@ -178,7 +197,7 @@
   function enter() {
     if (digits) {           // 组字中按回车：按假名原样上屏
       const kana = cands.find(c => c.kind === 'kana');
-      if (cands.length) pick(kana || cands[0], false);   // 原样上屏假名不记入
+      if (cands.length) pick(mode === 'kata' ? cands[0] : kana || cands[0], false);   // 原样上屏假名不记入
     } else { insert('\n'); reset(); }
   }
 
@@ -207,9 +226,10 @@
     let pos = -1;   // 第一个还没指定假名的位置
     for (let i = 0; i < digits.length; i++) if (!locks[i]) { pos = i; break; }
     if (digits && pos >= 0) {
-      for (const k of JaT9.rankKana(digits, locks, pos)) items.push([k, () => { locks[pos] = k; render(); }]);
+      for (const k of JaT9.rankKana(digits, locks, pos)) items.push([show(k), () => { locks[pos] = k; render(); }]);
     } else if (!digits) {
-      for (const p of ['、', '。', '？', '！', '…', '「', '」', 'ー', '〜']) items.push([p, () => punct(p)]);
+      const symbols = mode === 'num' ? ['.', ',', '-', '+', ':', '/', '%', '¥'] : ['、', '。', '？', '！', '…', '「', '」', 'ー', '〜'];
+      for (const p of symbols) items.push([p, () => punct(p)]);
     }
     side.replaceChildren(...items.map(([label, fn]) => {
       const b = document.createElement('button');
@@ -221,6 +241,7 @@
   }
   function render() {
     cands = JaT9.candidates(digits, locks);
+    if (mode === 'kata') cands = kataOnly(cands);
     // 预读行与首个覆盖全部按键的候选保持一致（联想词只取已输入的部分）
     const full = cands.find(c => c.len === digits.length);
     // 已经指定的假名（左栏点选或滑动输入）加下划线
@@ -232,7 +253,7 @@
       if (added) extra--;
       const i = added ? -1 : at++;
       const span = document.createElement('span');
-      span.textContent = k;
+      span.textContent = show(k);
       if (locks[i]) span.className = 'lock';
       return span;
     }));
@@ -241,7 +262,7 @@
     renderSide();
     if (grid.style.display === 'flex') fill(grid);
     $('enter').textContent = digits ? T.confirm : T.newline;
-    $('space').textContent = voice === 'key' ? '゛゜小' : digits ? T.select : T.space;
+    $('space').textContent = mode === 'num' ? T.space : voice === 'key' ? '゛゜小' : digits ? T.select : T.space;
     $('clear').textContent = digits ? T.clear : T.dismiss;
   }
 
@@ -252,7 +273,7 @@
     [2, 2, 'た', '', 'kana', '4'], [3, 2, 'な', '', 'kana', '5'], [4, 2, 'は', '', 'kana', '6'],
     [2, 3, 'ま', '', 'kana', '7'], [3, 3, 'や', '', 'kana', '8'], [4, 3, 'ら', '', 'kana', '9'],
     [2, 4, '、。', '？！', 'punct'], [3, 4, 'わ', '', 'kana', '0'], [4, 4, '空格', '', 'space'],
-    [5, 1, '⌫', '', 'back'], [5, 2, '重输', '', 'clear'], [5, '3 / 5', '换行', '', 'enter'], [1, 4, 'カナ', '', 'kata']
+    [5, 1, '⌫', '', 'back'], [5, 2, '重输', '', 'clear'], [5, '3 / 5', '换行', '', 'enter'], [1, 4, '', '', 'mode']
   ];
   // 滑动方向对应的段：中、左、上、右、下
   const FLICK = {
@@ -277,7 +298,7 @@
     let start = null, timer = 0, held = false;
     const long = LONG[key];
     const kanaAt = e => {
-      if (held) return null;        // 长按之后手指移动不起作用
+      if (held || mode === 'num') return null;   // 长按之后、数字模式下，手指移动不起作用
       const d = direction(e.clientX - start.x, e.clientY - start.y);
       const k = d ? FLICK[key][d] : null;
       return k && k !== ' ' ? k : null;
@@ -301,7 +322,7 @@
       start = { x: e.clientX, y: e.clientY };
       held = false;
       el.classList.add('press');
-      if (long && voice === 'long') timer = setTimeout(() => {
+      if (long && voice === 'long' && mode !== 'num') timer = setTimeout(() => {
         held = true;
         el.classList.add('held');
         bubble(long[1]);
@@ -311,7 +332,7 @@
       if (!start) return;
       const k = kanaAt(e);
       if (direction(e.clientX - start.x, e.clientY - start.y) && !held) clearTimeout(timer);
-      bubble(k || (held ? long[1] : ''));
+      bubble(k ? show(k) : held ? long[1] : '');
     };
     el.onpointerup = e => {
       if (!start) return;
@@ -349,19 +370,20 @@
         s.textContent = LONG[arg][1];
         b.append(s);
       }
+      const num = document.createElement('em');
+      num.className = 'num';
+      num.textContent = arg;
+      b.append(num);
       bindKana(b, arg);
     }
     else {
+      if (kind === 'mode') b.id = 'mode';
       if (['space', 'clear', 'enter'].includes(kind)) { span.id = kind; span.lang = T.htmlLang; }
       b.onpointerdown = e => e.preventDefault();
       b.onclick = {
-        space: () => (voice === 'key' ? mark() : space()), enter, back: backspace, clear: reset,
+        space: () => (mode === 'num' ? insert(' ') : voice === 'key' ? mark() : space()), enter, back: backspace, clear: reset,
         punct: () => { if (digits && cands[0]) pick(cands[0]); assoc = ['、', '。', '？', '！', '…', '「', '」']; prev = ''; render(); },
-        kata: () => {
-          if (!digits) return;
-          const c = cands.find(c => c.kind === 'kana');
-          if (c) pick({ ...c, surface: JaT9.toKata(c.reading) });
-        }
+        mode: nextMode
       }[kind];
     }
     main.append(b);
@@ -391,6 +413,38 @@
     render();
   };
 
+  // ---------- 输入模式 ----------
+  // 键面假名随模式切换为平假名 / 片假名 / 数字
+  function applyMode() {
+    main.classList.toggle('mode-num', mode === 'num');
+    for (const b of main.querySelectorAll('.key.cross')) {
+      const key = b.querySelector('.num').textContent;
+      for (const el of b.querySelectorAll('span, small')) {
+        el.dataset.hira ||= el.textContent;
+        el.textContent = show(el.dataset.hira);
+      }
+      if (mode === 'num') b.querySelector('span').textContent = key;
+      b.querySelector('.num').style.display = mode === 'num' ? 'none' : '';
+    }
+    $('mode').firstChild.replaceChildren(...['あ', 'ア', '1'].map((label, i) => {
+      const el = document.createElement('b');
+      el.textContent = label;
+      if (MODES[i] === mode) el.className = 'on';
+      return el;
+    }));
+  }
+  function nextMode() {
+    const next = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
+    // 切到数字前，先把正在组字的内容上屏
+    if (next === 'num' && digits && cands.length) pick(cands[0]);
+    if (next === 'num') { digits = ''; locks = []; }
+    mode = next;
+    assoc = [];
+    prev = '';
+    applyMode();
+    render();
+  }
+
   $('more').onclick = () => {
     const open = grid.style.display !== 'flex';
     grid.style.display = open ? 'flex' : 'none';
@@ -405,7 +459,7 @@
     if (/^[0-9]$/.test(e.key)) type(e.key);
     else if (e.key === 'Backspace') backspace();
     else if (e.key === ' ') space();
-    else if (e.key === '-' || e.key === '*') mark();
+    else if (e.key === '-' || e.key === '*') mark(e.key);
     else if (e.key === 'Enter') enter();
     else if (e.key === 'Escape') reset();
     else return;
@@ -419,6 +473,7 @@
   $('output').placeholder = T.placeholder;
   $('more').title = T.more;
   $('info').textContent = T.loading;
+  applyMode();
   applyVoice();
   JaT9.load(window.MOZC, window.CORPUS).then(() => {
     $('info').textContent = `${T.name} · ${T.words(JaT9.size().toLocaleString(T.htmlLang))}`;
