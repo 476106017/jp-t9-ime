@@ -102,12 +102,12 @@ for (const line of fs.readFileSync(process.argv[2], 'utf8').split('\n')) {
     prev2 = prev;
     prev = id;
   }
-  if (prev > 0) count(prev, 0);
+  if (prev > 0) { count(prev, 0); if (prev2 >= 0) { const k = prev2 + ' ' + prev + ' 0'; tri.set(k, (tri.get(k) || 0) + 1); } }
   if (++lines % 100000 === 0) console.log('分句', lines);
 }
 
 // 去掉低频项后打包
-const MIN_UNI = 3, MIN_BI = 3;
+const MIN_UNI = 3, MIN_BI = +(process.env.MIN_BI || 2), MIN_TRI = +(process.env.MIN_TRI || 2);
 const newId = new Map([[0, 0]]);
 const vocab = [`\t<s>\t${uni[0]}`];
 for (let i = 1; i < words.length; i++) {
@@ -125,14 +125,15 @@ pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
 // 每个两词上下文只留最常见的 8 个后续词
 const contexts = new Map();
 for (const [k, c] of tri) {
-  if (c < 4) continue;
+  if (c < MIN_TRI) continue;
   const [a, b, d] = k.split(' ').map(x => newId.get(+x));
   if (a === undefined || b === undefined || d === undefined) continue;
   const key = a + ' ' + b;
   if (!contexts.has(key)) contexts.set(key, []);
   contexts.get(key).push([d, c]);
 }
-const triples = [...contexts].map(([k, list]) => k + ' ' + list.sort((x, y) => y[1] - x[1]).slice(0, 8).map(x => x[0]).join(' '));
+const triples = [...contexts].map(([k, list]) => k + ' ' + list.sort((x, y) => y[1] - x[1]).map(x => x[0] + ':' + x[1]).join(' '));
+console.log('三词搭配', [...contexts.values()].reduce((n, l) => n + l.length, 0));
 const collos = [...collo].filter(([, c]) => c >= 2).map(([k, c]) => k + ' ' + c).sort();
 const total = uni.reduce((s, x) => s + x, 0);
 const pack = s => zlib.gzipSync(Buffer.from(s, 'utf8'), { level: 9 }).toString('base64');

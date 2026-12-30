@@ -41,7 +41,7 @@
   const BEAM = 60;          // 每个位置保留的路径数
   const RAW_COST = 20000;   // 词库之外的单个假名
   // Mozc 的代价是为读音确定的输入训练的；九键读音有歧义，需要额外抑制碎片化切分
-  const tune = { word: 0, single: 400, content: 2000, func: 1000, link: 1, open: 2000, lm: 1, mix: 0.85, margin: 1500, fuzzy: 2000, approx: true, halfLife: 14, collo: 1000, colloMax: 7000, conjMargin: 4000 };
+  const tune = { word: 0, single: 400, content: 0, func: 0, link: 1, open: 1000, lm: 2, mix: 0.95, mix3: 0.8, margin: 4000, fuzzy: 2000, approx: true, halfLife: 14, back: 3, perWord: 3, perPos: 8, collo: 2000, colloMax: 14000, conjMargin: 8000 };
   const penalty = e => tune.word + (e.reading.length === 1 ? tune.single : 0) - (e.common === 2 ? tune.content : e.common ? tune.func : 0);
 
   let byKeys = new Map();   // 按键串 → 词条（代价升序）
@@ -84,21 +84,33 @@
   const lastWord = new Map();     // 表记 → 最常见的词编号
   const triples = new Map();      // 「前两个词编号」→ 后续词编号
   const BASE = 100000;
+  const tripleCount = new Map();  // (前二词, 前词, 后词) → 次数
 
   // 「前词之后出现该词」的代价；没有搭配记录时退回到单词词频
-  function lmCost(prev, w) {
+  function lmCost(prev, w, prev2 = -1) {
     let p = 1e-7;
     if (w >= 0) {
       p += (1 - tune.mix) * (uni[w] || 0) / total;
       if (prev >= 0 && uni[prev]) p += tune.mix * (pairCount.get(prev * BASE + w) || 0) / uni[prev];
+      if (prev2 >= 0 && prev > 0) {   // 前两个词都见过时，再混入三词搭配
+        const ctx = pairCount.get(prev2 * BASE + prev);
+        if (ctx) { const m = tune.mix3 * ctx / (ctx + tune.back); p = (1 - m) * p + m * (tripleCount.get((prev2 * BASE + prev) * BASE + w) || 0) / ctx; }
+      }
     }
     return -500 * Math.log(p);
   }
 
   function loadCorpus(data, vocabText, bigramText, trigramText) {
     for (const line of trigramText.split('\n')) {
-      const [a, b, ...next] = line.split(' ').map(Number);
-      triples.set(a * BASE + b, next);
+      const [a, b, ...next] = line.split(' ');
+      const ctx = a * BASE + +b;
+      const ids = [];
+      for (const item of next) {
+        const [id, n] = item.split(':').map(Number);
+        tripleCount.set(ctx * BASE + id, n);
+        if (id && ids.length < 8) ids.push(id);
+      }
+      triples.set(ctx, ids);
     }
     total = data.total;
     const ids = new Map();
@@ -313,15 +325,16 @@
     const prune = list => {
       list.sort((a, b) => a.cost - b.cost);
       const perR = new Map();
-      const seenWord = new Set();
+      const seenWord = new Map();
       const kept = [];
       for (const node of list) {
         // 带着名词的助词节点要分开保留，否则「壁が」会被「首が」挤掉，后面的动词就无从比较
         const group = node.noun ? -node.r : node.r;
         const c = perR.get(group) || 0;
         const id = node.r * BASE + node.w + (node.noun || '');
-        if (c >= (node.noun ? 8 : 4) || (node.w >= 0 && seenWord.has(id))) continue;
-        seenWord.add(id);
+        const seen = seenWord.get(id) || [];   // 同一个词只在前一个词不同时才留多条，三词搭配要用
+        if (c >= tune.perPos || (node.w >= 0 && (seen.length >= tune.perWord || seen.includes(node.prev?.w)))) continue;
+        seenWord.set(id, [...seen, node.prev?.w]);
         perR.set(group, c + 1);
         kept.push(node);
         if (kept.length >= BEAM) break;
@@ -336,15 +349,20 @@
         const matches = lookup(span, locks, i, SPAN_LIMIT).map(e => ({ e, extra: 0 }))
           .concat(tolerant ? fuzzyLookup(span, locks, i, 20) : []);
         for (const { e, extra } of matches) {
+          const w = e.cost - boost(e) + penalty(e) + extra;
+          const add = (p, c) => at[j].push({ cost: c + w, r: e.r, w: e.w, prev: p, e, fuzzy: extra > 0, noun: nounBefore(p, e) });
+          // 助词、助动词前面可能是很多不同的词（行った / 言った / 会った），多留几条；其他词留两条
+          const many = AUX.has(e.surface) || CASE.has(e.surface) ? [] : null;
           let first = null, second = null, c1 = Infinity, c2 = Infinity;
           for (const p of at[i]) {
-            const c = p.cost + tune.link * conn[p.r * NL + e.l] + tune.lm * lmCost(p.w, e.w) - colloBonus(p.noun, e);
-            if (c < c1) { second = first; c2 = c1; first = p; c1 = c; }
+            const c = p.cost + tune.link * conn[p.r * NL + e.l] + tune.lm * lmCost(p.w, e.w, p.prev ? p.prev.w : -1) - colloBonus(p.noun, e);
+            if (many) many.push([c, p]);
+            else if (c < c1) { second = first; c2 = c1; first = p; c1 = c; }
             else if (c < c2) { second = p; c2 = c; }
           }
-          const w = e.cost - boost(e) + penalty(e) + extra;
-          at[j].push({ cost: c1 + w, r: e.r, w: e.w, prev: first, e, fuzzy: extra > 0, noun: nounBefore(first, e) });
-          if (second) at[j].push({ cost: c2 + w, r: e.r, w: e.w, prev: second, e, fuzzy: extra > 0, noun: nounBefore(second, e) });
+          if (many) { many.sort((a, b) => a[0] - b[0]).slice(0, 8).forEach(([c, p]) => add(p, c)); continue; }
+          add(first, c1);
+          if (second) add(second, c2);
         }
       }
       const kana = locks[i]?.[0] || ROWS[digits[i]][0];
@@ -352,7 +370,7 @@
     }
     const out = [];
     const seen = new Set();
-    for (const end of at[n].map(p => ({ p, cost: p.cost + tune.link * conn[p.r * NL] + tune.lm * lmCost(p.w, 0) + (openEnd.has(p.r) ? tune.open : 0) })).sort((a, b) => a.cost - b.cost)) {
+    for (const end of at[n].map(p => ({ p, cost: p.cost + tune.link * conn[p.r * NL] + tune.lm * lmCost(p.w, 0, p.prev ? p.prev.w : -1) + (openEnd.has(p.r) ? tune.open : 0) })).sort((a, b) => a.cost - b.cost)) {
       let surface = '', reading = '', similar = false, raw = false;
       const tokens = [];
       for (let p = end.p; p.e; p = p.prev) { tokens.unshift(p.e.surface); surface = p.e.surface + surface; reading = p.e.reading + reading; similar ||= !!p.fuzzy; raw ||= p.e.l === undefined; }
@@ -449,7 +467,7 @@
     const close = sents.filter(s => s.cost - sents[0].cost <= tune.margin);
     if (sents[0]) putSentence(sents[0]);
     close.slice(1, 3).forEach(putSentence);
-    sents.filter(s => s.conj && s.cost - sents[0].cost <= tune.conjMargin).slice(0, 3).forEach(putSentence);
+    sents.filter(s => s.conj && !used.has(s.surface) && s.cost - sents[0].cost <= tune.conjMargin).slice(0, 4).forEach(putSentence);
     exact.slice(0, 6).forEach(e => putWord(e, 'word'));
     predict.slice(0, 3).forEach(e => putWord(...ahead(e)));
     close.slice(3).forEach(putSentence);
