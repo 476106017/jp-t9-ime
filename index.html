@@ -50,7 +50,7 @@
   .cand .idx { font-size:11px; font-style:normal; font-weight:400; color:var(--sub); margin-right:3px; vertical-align:top; }
   /* 小键盘选词状态：候选行高亮，序号突出 */
   #barRow.selecting { background:var(--key); box-shadow:inset 0 0 0 2px var(--accent); border-radius:8px; }
-  #barRow.selecting .idx { font-size:12px; font-weight:700; color:#fff; background:var(--accent); border-radius:3px; padding:0 3px; }
+  #barRow.selecting .idx, #grid.selecting .idx { font-size:12px; font-weight:700; color:#fff; background:var(--accent); border-radius:3px; padding:0 3px; }
   .cand sup { font-size:10px; font-weight:400; color:var(--sub); border:1px solid currentColor; border-radius:3px; padding:0 1px; margin-left:2px; line-height:1.2; }
   #compose .wavy { display:inline-block; line-height:20px; margin:0 1px; text-decoration:underline wavy; text-underline-offset:3px; }
   #barRow { display:flex; align-items:center; height:44px; }
@@ -59,7 +59,7 @@
   .cand { flex:none; border:0; background:none; color:var(--text); font:inherit; font-size:18px; padding:8px 11px; cursor:pointer; white-space:nowrap; }
   .cand.first { color:var(--accent); font-weight:600; }
   .cand.assoc { color:var(--sub); }
-  #more { border:0; background:none; color:var(--sub); font-size:18px; width:40px; height:100%; cursor:pointer; }
+  #more { position:relative; z-index:3; border:0; background:none; color:var(--sub); font-size:18px; width:40px; height:100%; cursor:pointer; }
   #main { position:relative; display:grid; grid-template-columns:.8fr repeat(3,1fr) .9fr; grid-template-rows:repeat(4,64px); gap:6px; padding:0 6px; }
   #side { grid-column:1; grid-row:1 / 4; overflow-y:auto; background:var(--fn); border-radius:7px; scrollbar-width:none; touch-action:pan-y; }
   #side button { display:block; width:100%; height:40px; border:0; border-bottom:1px solid var(--panel); background:none; color:var(--text); font:inherit; font-size:17px; cursor:pointer; }
@@ -75,7 +75,7 @@
   .cross span { font-size:23px; }
   .key:active, .key.press { filter:brightness(.88); }
   #flick { position:absolute; z-index:3; min-width:56px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.3); display:none; pointer-events:none; background:var(--accent); color:#fff; font-size:24px; border-radius:8px; padding:6px 14px; transform:translate(-50%,-100%); }
-  #grid { display:none; position:absolute; inset:0; background:var(--panel); padding:6px; overflow-y:auto; flex-wrap:wrap; align-content:flex-start; gap:6px; z-index:2; touch-action:pan-y; }
+  #grid { display:none; position:absolute; inset:-44px 0 0; background:var(--panel); padding:6px 44px 6px 6px; overflow-y:auto; flex-wrap:wrap; align-content:flex-start; gap:6px; z-index:2; touch-action:pan-y; }
   #grid .cand { background:var(--key); border-radius:6px; flex:1 0 auto; }
   /* 安卓输入法模式：只保留键盘部分，高度由外壳决定 */
   body.ime { height:auto; max-width:none; background:var(--panel); }
@@ -134,6 +134,8 @@
   let cursor = 0;       // 组字光标：下一个按键插在第几个按键之前
   let padUsed = false;  // 正在用电脑小键盘输入：此时主键盘数字键用来选词
   let selecting = false; // 选词状态：小键盘数字键按序号选词
+  const PAGE = 10;
+  let pageStart = 0;     // 序号从第几个候选开始编（展开后翻页用）
   let cands = [];
   let assoc = [];
   let prev = '';        // 上一个上屏的词
@@ -265,14 +267,14 @@
       b.append(mark);
       b.title = T.similarTip;
     }
-    b.onclick = () => { grid.style.display = 'none'; setSelecting(false); fn(); };
+    b.onclick = () => { showGrid(false); setSelecting(false); fn(); };
     return b;
   }
   function fill(box) {
     const buttons = digits
       ? cands.map((c, i) => candButton(c.surface, i === 0 ? 'first' : '', () => pick(c), c.similar))
       : assoc.map(s => candButton(s, 'assoc', () => pickAssoc(s)));
-    if (padUsed) buttons.slice(0, 10).forEach((b, i) => {   // 序号对应主键盘的 1–9、0
+    if (padUsed) buttons.slice(pageStart, pageStart + PAGE).forEach((b, i) => {   // 序号对应主键盘的 1–9、0
       const n = document.createElement('i');
       n.className = 'idx';
       n.textContent = (i + 1) % 10;
@@ -281,17 +283,39 @@
     box.replaceChildren(...buttons);
   }
   function choose(n) {   // 选第 n 个候选（从 0 起）
-    const list = digits ? cands : assoc;
-    if (n >= list.length) return;
-    grid.style.display = 'none';
+    const item = (digits ? cands : assoc)[pageStart + n];
+    if (!item) return;
+    showGrid(false);
+    pageStart = 0;
     const composing = digits;
-    composing ? pick(list[n]) : pickAssoc(list[n]);
+    composing ? pick(item) : pickAssoc(item);
     if (selecting && !(composing && digits)) setSelecting(false);   // 只选了前半段时继续选
   }
+  function showGrid(on) {
+    grid.style.display = on ? 'flex' : 'none';
+    $('more').textContent = on ? '▴' : '▾';
+  }
   function setSelecting(on) {
+    if (!on && !selecting) return;
     selecting = on;
+    pageStart = 0;
     $('barRow').classList.toggle('selecting', on);
-    if (on) { padUsed = true; fill(bar); bar.scrollLeft = 0; }
+    grid.classList.toggle('selecting', on);
+    if (on) padUsed = true;
+    else showGrid(false);
+    fill(bar);
+    bar.scrollLeft = 0;
+  }
+  // 小键盘加号：先展开全部候选；再按则往下十个重新编号，到底后回到开头
+  function expandOrNext() {
+    const total = (digits ? cands : assoc).length;
+    if (!total) return;
+    if (!selecting) setSelecting(true);
+    else if (grid.style.display === 'flex') pageStart = pageStart + PAGE < total ? pageStart + PAGE : 0;
+    showGrid(true);
+    fill(bar);
+    fill(grid);
+    grid.scrollTop = pageStart ? grid.children[pageStart].offsetTop - 6 : 0;
   }
   const SYMBOLS = ['、', '。', '？', '！', '…', '「', '」'];
   function showSymbols() {
@@ -628,7 +652,8 @@
 
   $('more').onclick = () => {
     const open = grid.style.display !== 'flex';
-    grid.style.display = open ? 'flex' : 'none';
+    if (!open) setSelecting(false);
+    showGrid(open);
     if (open) fill(grid);
   };
   $('copy').onclick = () => { out.select(); navigator.clipboard?.writeText(out.value).catch(() => document.execCommand('copy')); out.setSelectionRange(out.value.length, out.value.length); };
@@ -696,6 +721,7 @@
       if (e.repeat) return;
       if (number) choose((Number(e.key) + 9) % 10);
       else if (e.code === 'NumpadEnter' || e.key === 'Enter' || e.key === ' ') choose(0);
+      else if (e.code === 'NumpadAdd') expandOrNext();
       else {                            // 其他键退出选词；退格、Esc、小数点只退出
         setSelecting(false);
         if (e.key !== 'Backspace' && e.key !== 'Escape' && e.code !== 'NumpadDecimal' && e.code !== 'NumpadSubtract') e.target.dispatchEvent(new KeyboardEvent('keydown', e));
@@ -707,9 +733,9 @@
       if (mode === 'num') { insert(e.key); render(); }
       else { showSymbols(); setSelecting(true); }
     }
-    else if (e.code === 'NumpadSubtract' || e.code === 'NumpadAdd') {   // 减号回退，加号重输；数字模式下照常输入符号
+    else if (e.code === 'NumpadSubtract' || e.code === 'NumpadAdd') {   // 减号回退，加号展开候选；数字模式下照常输入符号
       if (mode === 'num') { insert(e.key); render(); }
-      else e.code === 'NumpadSubtract' ? backspace() : reset();
+      else e.code === 'NumpadSubtract' ? backspace() : expandOrNext();
     }
     else if (e.code === 'NumpadDivide') { if (!e.repeat) nextMode(); }   // 除号切换 平假名 → 片假名 → 数字
     else if (number) {
@@ -743,7 +769,7 @@
       actionLabel = ['send', 'search', 'go', 'next', 'done'].includes(action) ? T[action] : '';
       loadSettings();
       digits = ''; locks = []; assoc = []; prev = '';
-      grid.style.display = 'none';
+      showGrid(false);
       applyMode();
       applyVoice();
     };

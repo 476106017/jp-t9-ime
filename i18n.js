@@ -19,7 +19,7 @@
       space: '空格', select: '选定', clear: '重输', dismiss: '清除联想', newline: '换行', confirm: '确定',
       helpLong: '点按：清音。长按：浊音、半浊音、小假名（た键长按含 っ，は键长按含 ぱ）。滑动：直接指定假名。长按后滑动：指定浊音或小假名（有两种可能时显示波浪线）。',
       helpKey: '点按：清音。浊音、半浊音、小假名：按完再按右下角「゛゜小」（た行含 っ，は行含 ぱ）。滑动：直接指定假名。',
-      helpKeys: '电脑键盘：0–9（用小键盘输入时，主键盘数字键按序号选词；小键盘回车上首选词，长按后用小键盘按序号选词，小数点出符号，减号回退，加号重输，/ 切换平假名、片假名、数字，* 切换浊音和小假名），- 或 * 为浊点，空格选首词，回车确定。'
+      helpKeys: '电脑键盘：0–9（用小键盘输入时，主键盘数字键按序号选词；小键盘回车上首选词，长按后用小键盘按序号选词，小数点出符号，减号回退，加号展开候选、再按翻页，/ 切换平假名、片假名、数字，* 切换浊音和小假名），- 或 * 为浊点，空格选首词，回车确定。'
     },
     ja: {
       htmlLang: 'ja',
@@ -39,7 +39,7 @@
       space: '空白', select: '選択', clear: 'クリア', dismiss: '閉じる', newline: '改行', confirm: '確定',
       helpLong: 'タップ：清音。長押し：濁音・半濁音・小文字（たキーは「っ」、はキーは「ぱ」行も含む）。フリック：かなを直接指定。長押し後にフリック：濁音・小文字を指定（二通りある場合は波線）。',
       helpKey: 'タップ：清音。濁音・半濁音・小文字はかなの後に右下の「゛゜小」（た行は「っ」、は行は「ぱ」行も含む）。フリック：かなを直接指定。',
-      helpKeys: 'キーボード：0–9（テンキーで入力中は、上段の数字キーで番号の候補を選択。テンキーの Enter で第一候補、長押しでテンキーの番号選択、小数点で記号、－ で 1 字削除、＋ でクリア、／ でひら・カタ・数字の切替、＊ で濁点・小文字）、- か * で濁点、スペースで第一候補、Enter で確定。'
+      helpKeys: 'キーボード：0–9（テンキーで入力中は、上段の数字キーで番号の候補を選択。テンキーの Enter で第一候補、長押しでテンキーの番号選択、小数点で記号、－ で 1 字削除、＋ で候補を展開・次のページ、／ でひら・カタ・数字の切替、＊ で濁点・小文字）、- か * で濁点、スペースで第一候補、Enter で確定。'
     },
     en: {
       htmlLang: 'en',
@@ -59,7 +59,7 @@
       space: 'Space', select: 'Select', clear: 'Clear', dismiss: 'Dismiss', newline: 'Enter', confirm: 'OK',
       helpLong: 'Tap: plain kana. Long-press: voiced, semi-voiced and small kana (た includes っ, は includes ぱ). Flick: pick an exact kana. Long-press then flick: pick a voiced or small kana (wavy underline if two are possible).',
       helpKey: 'Tap: plain kana. For voiced, semi-voiced and small kana, press ゛゜小 after the kana (た row includes っ, は row includes ぱ). Flick: pick an exact kana.',
-      helpKeys: 'Keyboard: 0–9 (when typing on the numpad, the top-row digits pick a numbered word; numpad Enter takes the first word, hold it to pick by number on the numpad, the decimal key shows symbols, minus deletes, plus clears, / switches hiragana, katakana and numbers, * toggles voiced and small kana), - or * for ゛, Space picks the first word, Enter confirms.'
+      helpKeys: 'Keyboard: 0–9 (when typing on the numpad, the top-row digits pick a numbered word; numpad Enter takes the first word, hold it to pick by number on the numpad, the decimal key shows symbols, minus deletes, plus expands the list and then pages through it, / switches hiragana, katakana and numbers, * toggles voiced and small kana), - or * for ゛, Space picks the first word, Enter confirms.'
     }
   };
 
