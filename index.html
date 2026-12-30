@@ -28,6 +28,10 @@
   #panel[hidden] { display:none; }
   #panel label { display:block; cursor:pointer; }
   body.voice-key .key .long { display:none; }
+  #panel .slider { display:flex; align-items:center; gap:8px; }
+  #panel .slider input { flex:1; min-width:0; }
+  #panel .slider output { min-width:64px; text-align:right; color:var(--sub); }
+  #panel .slider.off { opacity:.4; }
   #panel .sep { margin-top:6px; padding-top:6px; border-top:1px solid var(--panel); line-height:1.6; }
   .key .num { position:absolute; top:3px; left:6px; font-size:10px; font-style:normal; color:var(--sub); opacity:.8; }
   .key.held .num { color:#fff; }
@@ -72,6 +76,7 @@
   <div data-t="voiceTitle"></div>
   <label><input type="radio" name="voice" value="long"> <span data-t="voiceLong"></span></label>
   <label><input type="radio" name="voice" value="key"> <span data-t="voiceKey"></span></label>
+  <label id="holdRow" class="slider"><span data-t="holdTime"></span><input type="range" id="hold" min="100" max="600" step="20"><output id="holdValue"></output></label>
   <label class="sep"><input type="checkbox" id="approx"> <span data-t="approx"></span></label>
 </div>
 <textarea id="output" lang="ja" inputmode="none"></textarea>
@@ -123,6 +128,13 @@
 
   const APPROX = 'ja-t9-approx';   // 近似匹配开关，默认开
   try { JaT9.tune.approx = localStorage.getItem(APPROX) !== 'off'; } catch (e) {}
+
+  const HOLD = 'ja-t9-hold';       // 长按触发时间（毫秒）
+  let holdMs = 200;
+  try {
+    const saved = Number(localStorage.getItem(HOLD));
+    if (saved >= 100 && saved <= 600) holdMs = saved;
+  } catch (e) {}
 
   // ---------- 文本框 ----------
   function insert(text) {
@@ -292,7 +304,6 @@
     '1': ['a', '小'], '2': ['b', '゛'], '3': ['c', '゛'], '4': ['d', '゛小'],
     '6': ['f', '゛゜'], '8': ['h', '小'], '0': ['i', '小']
   };
-  const HOLD_MS = 300;
 
   function bindKana(el, key) {
     let start = null, timer = 0, held = false;
@@ -326,7 +337,7 @@
         held = true;
         el.classList.add('held');
         bubble(long[1]);
-      }, HOLD_MS);
+      }, holdMs);
     };
     el.onpointermove = e => {
       if (!start) return;
@@ -391,6 +402,8 @@
 
   function applyVoice() {
     document.body.classList.toggle('voice-key', voice === 'key');
+    $('hold').disabled = voice === 'key';
+    $('holdRow').classList.toggle('off', voice === 'key');
     document.querySelector(`input[name=voice][value=${voice}]`).checked = true;
     $('help').textContent = (voice === 'long' ? T.helpLong : T.helpKey) + ' ' + T.helpKeys;
     render();
@@ -405,6 +418,15 @@
     };
   }
 
+  const showHold = () => { $('holdValue').textContent = `${holdMs} ${T.ms}`; };
+  $('hold').value = holdMs;
+  $('hold').oninput = () => {
+    holdMs = Number($('hold').value);
+    showHold();
+    try { localStorage.setItem(HOLD, holdMs); } catch (e) {}
+  };
+  $('hold').onchange = () => $('hold').blur();
+  showHold();
   $('approx').checked = JaT9.tune.approx;
   $('approx').onchange = () => {
     JaT9.tune.approx = $('approx').checked;
