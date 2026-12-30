@@ -41,7 +41,7 @@
   const BEAM = 60;          // 每个位置保留的路径数
   const RAW_COST = 20000;   // 词库之外的单个假名
   // Mozc 的代价是为读音确定的输入训练的；九键读音有歧义，需要额外抑制碎片化切分
-  const tune = { word: 0, single: 400, content: 2000, func: 1000, link: 1, open: 2000, lm: 1, mix: 0.85, margin: 1500, fuzzy: 2000, approx: true, halfLife: 14, collo: 400, colloMax: 2000 };
+  const tune = { word: 0, single: 400, content: 2000, func: 1000, link: 1, open: 2000, lm: 1, mix: 0.85, margin: 1500, fuzzy: 2000, approx: true, halfLife: 14, collo: 1000, colloMax: 7000, conjMargin: 4000 };
   const penalty = e => tune.word + (e.reading.length === 1 ? tune.single : 0) - (e.common === 2 ? tune.content : e.common ? tune.func : 0);
 
   let byKeys = new Map();   // 按键串 → 词条（代价升序）
@@ -56,13 +56,25 @@
   const collo = new Map();   // 「名词 谓语汉字」→ 次数
   const CASE = new Set(['が', 'を', 'は', 'も', 'に']);
   const NOUN = /^[一-龠々ァ-ヴー]+$/, PRED = /([一-龠々]+)[ぁ-ん]+$/;
+  // 加分按关联强度算：这个谓语跟在该名词后面，比它平时出现得多多少倍（点互信息）
+  const nounTotal = new Map(), predTotal = new Map();
+  let colloTotal = 1;
   const colloBonus = (noun, e) => {
     const m = noun && PRED.exec(e.surface);
     const c = m && collo.get(noun + ' ' + m[1]);
-    return c ? Math.min(tune.colloMax, tune.collo * Math.log2(1 + c)) : 0;
+    if (!c) return 0;
+    const pmi = Math.log((c / (nounTotal.get(noun) + 5)) / (predTotal.get(m[1]) / colloTotal));
+    return Math.max(0, Math.min(tune.colloMax, tune.collo * pmi));
   };
-  // 这个节点是「名词＋助词」时，记下那个名词
-  const nounBefore = (p, e) => (CASE.has(e.surface) && p.e && NOUN.test(p.e.surface) ? p.e.surface : '');
+  // 节点需要记住的前文：「名词＋助词」记名词；「汉字词干＋助动词」记词干，
+  // 否则以同一个「た」结尾的路径只剩最便宜的一条，「にいた」会把「泣いた」挤掉
+  const nounBefore = (p, e) => {
+    if (!p.e) return '';
+    if (CASE.has(e.surface) && NOUN.test(p.e.surface)) return p.e.surface;
+    if (!AUX.has(e.surface)) return '';
+    if (/[一-龠々]/.test(p.e.surface) && !NOUN.test(p.e.surface)) return p.e.surface;
+    return p.noun && AUX.has(p.e.surface) ? p.noun : '';
+  };
 
   let total = 1;
   const uni = [];                 // 词编号 → 次数
@@ -138,7 +150,12 @@
     const wordIds = loadCorpus(corpus, text(vocabBuf), text(bigramBuf), text(trigramBuf));
     for (const line of text(await gunzip(corpus.collo)).split('\n')) {
       const i = line.lastIndexOf(' ');
-      collo.set(line.slice(0, i), +line.slice(i + 1));
+      const pair = line.slice(0, i), c = +line.slice(i + 1);
+      const [noun, pred] = pair.split(' ');
+      collo.set(pair, c);
+      nounTotal.set(noun, (nounTotal.get(noun) || 0) + c);
+      predTotal.set(pred, (predTotal.get(pred) || 0) + c);
+      colloTotal += c;
     }
     conn = new Int16Array(connBuf);
     NL = data.nl;
@@ -284,6 +301,10 @@
     return found;
   }
 
+  // 「汉字词干 + 助动词」就是一个词的活用形（泣いた、書いて、見ない），不能当拼凑的整句筛掉
+  const AUX = new Set('た だ て で ます まし ん ない なかっ なく れ れる られ られる せ せる させ させる たい たかっ ば う よう ず てる ちゃっ'.split(' '));
+  const isConjugation = tokens => tokens.length > 1 && /[一-龠々]/.test(tokens[0]) && tokens.slice(1).every(t => AUX.has(t));
+
   // ---------- 整句：Viterbi，保留多条路径 ----------
   function sentences(digits, locks, tolerant) {
     const n = digits.length;
@@ -333,11 +354,13 @@
     const seen = new Set();
     for (const end of at[n].map(p => ({ p, cost: p.cost + tune.link * conn[p.r * NL] + tune.lm * lmCost(p.w, 0) + (openEnd.has(p.r) ? tune.open : 0) })).sort((a, b) => a.cost - b.cost)) {
       let surface = '', reading = '', similar = false, raw = false;
-      for (let p = end.p; p.e; p = p.prev) { surface = p.e.surface + surface; reading = p.e.reading + reading; similar ||= !!p.fuzzy; raw ||= p.e.l === undefined; }
+      const tokens = [];
+      for (let p = end.p; p.e; p = p.prev) { tokens.unshift(p.e.surface); surface = p.e.surface + surface; reading = p.e.reading + reading; similar ||= !!p.fuzzy; raw ||= p.e.l === undefined; }
       if (seen.has(surface)) continue;
       seen.add(surface);
-      out.push({ surface, reading, similar, raw, cost: end.cost });
-      if (out.length >= 6) break;
+      const conj = isConjugation(tokens);
+      if (out.length < 6 || conj) out.push({ surface, reading, similar, raw, conj, cost: end.cost });
+      if (out.length >= 9 || seen.size >= 24) break;
     }
     return out;
   }
@@ -426,6 +449,7 @@
     const close = sents.filter(s => s.cost - sents[0].cost <= tune.margin);
     if (sents[0]) putSentence(sents[0]);
     close.slice(1, 3).forEach(putSentence);
+    sents.filter(s => s.conj && s.cost - sents[0].cost <= tune.conjMargin).slice(0, 3).forEach(putSentence);
     exact.slice(0, 6).forEach(e => putWord(e, 'word'));
     predict.slice(0, 3).forEach(e => putWord(...ahead(e)));
     close.slice(3).forEach(putSentence);
