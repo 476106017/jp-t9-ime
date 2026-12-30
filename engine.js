@@ -246,7 +246,7 @@
   const rank = e => e.cost + tune.lm * lmCost(-1, e.w);
   const costOf = e => rank(e) - boost(e);
 
-  // locks[i] 非空时，第 i 个假名必须是其中之一（一个字 = 已确定，两个字 = 还有两种可能）
+  // locks[i] 非空时，第 i 个假名必须就是它
   const fits = (reading, locks, from) => {
     for (let i = 0; i < reading.length && from + i < locks.length; i++) {
       const l = locks[from + i];
@@ -381,25 +381,6 @@
       if (out.length >= 9 || seen.size >= 24) break;
     }
     return out;
-  }
-
-  // 左栏顺序：把每个假名代入第 pos 位，整句代价低的排前面（代价相同保持五十音顺序）
-  function rankKana(digits, locks, pos) {
-    const all = Array.from(locks[pos] || ROWS[digits[pos]]);
-    if (all.length < 2 || !conn) return all;
-    const cost = new Map(all.map(k => {
-      const trial = locks.slice();
-      trial[pos] = k;
-      const best = sentences(digits, trial, false)[0];
-      // 正在打的长词也要算：例如只打到「がっ」时，后面很可能是「がっこう」
-      const word = digits.length > 1 ? predictions(digits, trial, 1)[0] : null;
-      const ahead = word
-        ? tune.link * (conn[word.l] + conn[word.r * NL]) + word.cost - boost(word) + penalty(word)
-          + tune.lm * lmCost(0, word.w) + 500 * (keysOf(word.reading).length - digits.length)
-        : Infinity;
-      return [k, Math.min(best ? best.cost : Infinity, ahead)];
-    }));
-    return all.sort((a, b) => cost.get(a) - cost.get(b));
   }
 
   // ---------- 前缀联想：按键还没打完的词 ----------
@@ -560,5 +541,5 @@
     if (prev) bump(user.next[prev] ||= {}, surface);
   }
 
-  root.JaT9 = { tune, ROWS, modify, rankKana, keysOf, toKata, load, candidates, associations, learn, loadUser, user, clock, size: () => count };
+  root.JaT9 = { tune, ROWS, modify, keysOf, toKata, load, candidates, associations, learn, loadUser, user, clock, size: () => count };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -52,7 +52,6 @@
   #barRow.selecting { background:var(--key); box-shadow:inset 0 0 0 2px var(--accent); border-radius:8px; }
   #barRow.selecting .idx, #grid.selecting .idx { font-size:12px; font-weight:700; color:#fff; background:var(--accent); border-radius:3px; padding:0 3px; }
   .cand sup { font-size:10px; font-weight:400; color:var(--sub); border:1px solid currentColor; border-radius:3px; padding:0 1px; margin-left:2px; line-height:1.2; }
-  #compose .wavy { display:inline-block; line-height:20px; margin:0 1px; text-decoration:underline wavy; text-underline-offset:3px; }
   #barRow { display:flex; align-items:center; height:44px; }
   #bar { flex:1; display:flex; gap:2px; overflow-x:auto; padding:0 6px; scrollbar-width:none; touch-action:pan-x; }
   #bar::-webkit-scrollbar { display:none; }
@@ -66,7 +65,7 @@
   .key { border:0; border-radius:7px; background:var(--key); color:var(--text); font:inherit; font-size:20px; cursor:pointer;
          box-shadow:0 1px 0 rgba(0,0,0,.28); display:flex; flex-direction:column; align-items:center; justify-content:center; touch-action:none; }
   .key small { font-size:10px; color:var(--sub); letter-spacing:1px; }
-  /* 假名键：中间是点按，四周是对应方向的滑动 */
+  /* 假名键：四周标出这个键包含的其他假名 */
   .key.cross { display:grid; grid-template:repeat(3,1fr) / repeat(3,1fr); place-items:center; padding:3px 6px; }
   .cross span { grid-area:2 / 2; line-height:1; }
   .cross small { font-size:14px; line-height:1; letter-spacing:0; }
@@ -74,7 +73,7 @@
   .key.fn { background:var(--fn); font-size:16px; }
   .cross span { font-size:23px; }
   .key:active, .key.press { filter:brightness(.88); }
-  #flick { position:absolute; z-index:3; min-width:56px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.3); display:none; pointer-events:none; background:var(--accent); color:#fff; font-size:24px; border-radius:8px; padding:6px 14px; transform:translate(-50%,-100%); }
+  #popup { position:absolute; z-index:3; min-width:56px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.3); display:none; pointer-events:none; background:var(--accent); color:#fff; font-size:24px; border-radius:8px; padding:6px 14px; transform:translate(-50%,-100%); }
   #grid { display:none; position:absolute; inset:-44px 0 0; background:var(--panel); padding:6px 44px 6px 6px; overflow-y:auto; flex-wrap:wrap; align-content:flex-start; gap:6px; z-index:2; touch-action:pan-y; }
   #grid .cand { background:var(--key); border-radius:6px; flex:1 0 auto; }
   /* 安卓输入法模式：只保留键盘部分，高度由外壳决定 */
@@ -107,7 +106,7 @@
   <div id="main" lang="ja">
     <div id="side"></div>
     <div id="grid"></div>
-    <div id="flick"></div>
+    <div id="popup"></div>
   </div>
   <div id="help"></div>
 </div>
@@ -122,7 +121,7 @@
   const $ = id => document.getElementById(id);
   const lang = I18N.detect((navigator.languages || [])[0] || navigator.language, new URLSearchParams(location.search).get('lang'));
   const T = I18N.TEXT[lang];
-  const out = $('output'), bar = $('bar'), side = $('side'), grid = $('grid'), main = $('main'), flick = $('flick');
+  const out = $('output'), bar = $('bar'), side = $('side'), grid = $('grid'), main = $('main'), popup = $('popup');
   const ime = window.AndroidIME || null;   // 安卓外壳提供；网页版为 null
   const STORE = 'ja-t9-user';
   const VOICE = 'ja-t9-voice';   // 'long' 长按（默认） | 'key' 右下角浊点键
@@ -188,9 +187,9 @@
   }
 
   // ---------- 操作 ----------
-  function type(key, kana) {   // key: 按键编码；kana: 滑动指定的假名
+  function type(key) {   // key: 按键编码
     if (mode === 'num') { insert(digit(key)); prev = ''; assoc = []; render(); return; }
-    locks.splice(cursor, 0, kana || null);
+    locks.splice(cursor, 0, null);
     digits = digits.slice(0, cursor) + key + digits.slice(cursor);
     cursor++;
     assoc = [];
@@ -221,7 +220,7 @@
     if (!digits) return;
     const i = cursor - 1;
     if (i < 0) return;
-    const next = JaT9.modify(digits[i], locks[i]?.length === 1 ? locks[i] : null);
+    const next = JaT9.modify(digits[i], locks[i]);
     if (!next) return;
     digits = digits.slice(0, i) + next[0] + digits.slice(i + 1);
     locks[i] = next[1];
@@ -326,16 +325,13 @@
   function renderSide() {
     const items = [];
     let pos = -1;   // 第一个还没指定假名的位置
-    let options = locks;
     if (digits && cursor < digits.length) {   // 光标移到中间：给光标前的字重新选读音
       pos = Math.max(cursor - 1, 0);
-      options = locks.slice();
-      options[pos] = null;
     } else {
-      for (let i = 0; i < digits.length; i++) if (!locks[i] || locks[i].length > 1) { pos = i; break; }
+      for (let i = 0; i < digits.length; i++) if (!locks[i]) { pos = i; break; }
     }
     if (digits && pos >= 0) {
-      for (const k of JaT9.rankKana(digits, options, pos)) items.push([show(k), () => { locks[pos] = k; render(); }]);
+      for (const k of JaT9.ROWS[digits[pos]]) items.push([show(k), () => { locks[pos] = k; render(); }]);
     } else if (!digits) {
       const symbols = mode === 'num' ? ['.', ',', '-', '+', ':', '/', '%', '¥'] : ['、', '。', '？', '！', '…', '「', '」', 'ー', '〜'];
       for (const p of symbols) items.push([p, () => punct(p)]);
@@ -354,18 +350,18 @@
     if (mode === 'kata') cands = kataOnly(cands);
     // 预读行与首个覆盖全部按键的候选保持一致（联想词只取已输入的部分）
     const full = cands.find(c => c.len === digits.length);
-    // 已经确定的假名加下划线；还有两种可能的加波浪线
+    // 已经确定的假名加下划线
     // 联想词只显示已输入部分；补过「っ」的词读音比按键长，整个显示
     const reading = full ? (full.kind === 'predict' ? full.reading.slice(0, digits.length) : full.reading) : '';
     let extra = reading.length - digits.length, at = 0;
     $('compose').replaceChildren(...Array.from(reading, k => {
-      const added = k === 'っ' && extra > 0 && !locks[at]?.includes('っ');
+      const added = k === 'っ' && extra > 0 && locks[at] !== 'っ';
       if (added) extra--;
       const i = added ? -1 : at++;
       const span = document.createElement('span');
       span.textContent = show(k);
       span.dataset.key = i;
-      if (locks[i]) span.className = locks[i].length > 1 ? 'wavy' : 'lock';
+      if (locks[i]) span.className = 'lock';
       return span;
     }));
     placeCaret();
@@ -432,53 +428,37 @@
     [2, 4, '、。', '？！', 'punct'], [3, 4, 'わ', '', 'kana', '0'], [4, 4, '空格', '', 'space'],
     [5, 1, '⌫', '', 'back'], [5, 2, '重输', '', 'clear'], [5, '3 / 5', '换行', '', 'enter'], [1, 4, '', '', 'mode']
   ];
-  // 滑动方向对应的段：中、左、上、右、下
-  const FLICK = {
+  // 每个键包含的假名，标在键面上：中、左、上、右、下
+  const FACE = {
     '1': 'あいうえお', '2': 'かきくけこ', '3': 'さしすせそ', '4': 'たちつてと', '5': 'なにぬねの',
     '6': 'はひふへほ', '7': 'まみむめも', '8': 'や ゆ よ', '9': 'らりるれろ', '0': 'わをんー '
   };
 
-  function direction(dx, dy) {
-    if (Math.hypot(dx, dy) < 18) return 0;
-    if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 1 : 3;
-    return dy < 0 ? 2 : 4;
-  }
-
-  // 长按后的编码、浮框提示，以及长按后向 左 / 上 / 右 / 下 滑动能指定的假名（下标 1–4）
-  // 同一方向有两个假名时，读音下显示波浪线，表示还没确定是哪一个
+  // 长按后的编码和浮框提示
   const LONG = {
-    '1': ['a', '小', ['', 'ぃ', 'ぅゔ', 'ぇ', 'ぉ']], '2': ['b', '゛', ['', 'ぎ', 'ぐ', 'げ', 'ご']],
-    '3': ['c', '゛', ['', 'じ', 'ず', 'ぜ', 'ぞ']], '4': ['d', '゛小', ['', 'ぢ', 'っづ', 'で', 'ど']],
-    '6': ['f', '゛゜', ['', 'びぴ', 'ぶぷ', 'べぺ', 'ぼぽ']], '8': ['h', '小', ['', '', 'ゅ', '', 'ょ']],
-    '0': ['i', '小', ['', '', '', '', '']]
+    '1': ['a', '小'], '2': ['b', '゛'], '3': ['c', '゛'], '4': ['d', '゛小'], '6': ['f', '゛゜'], '8': ['h', '小'], '0': ['i', '小']
   };
 
   function bindKana(el, key) {
-    let start = null, timer = 0, held = false;
+    let pressed = false, timer = 0, held = false;
     const long = LONG[key];
-    const kanaAt = e => {
-      if (mode === 'num') return null;
-      const d = direction(e.clientX - start.x, e.clientY - start.y);
-      const k = d ? (held ? long[2] : FLICK[key])[d] : null;
-      return k && k !== ' ' ? k : null;
-    };
     const bubble = text => {
-      flick.style.display = text ? 'block' : 'none';
+      popup.style.display = text ? 'block' : 'none';
       if (!text) return;
-      flick.textContent = text;
-      flick.style.left = el.offsetLeft + el.offsetWidth / 2 + 'px';
-      flick.style.top = el.offsetTop + 'px';
+      popup.textContent = text;
+      popup.style.left = el.offsetLeft + el.offsetWidth / 2 + 'px';
+      popup.style.top = el.offsetTop + 'px';
     };
     const finish = () => {
       clearTimeout(timer);
-      start = null;
+      pressed = false;
       el.classList.remove('press', 'held');
       bubble('');
     };
     el.onpointerdown = e => {
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
-      start = { x: e.clientX, y: e.clientY };
+      pressed = true;
       held = false;
       el.classList.add('press');
       if (long && voice === 'long' && mode !== 'num') timer = setTimeout(() => {
@@ -487,20 +467,13 @@
         bubble(long[1]);
       }, holdMs);
     };
-    el.onpointermove = e => {
-      if (!start) return;
-      const k = kanaAt(e);
-      if (direction(e.clientX - start.x, e.clientY - start.y) && !held) clearTimeout(timer);
-      bubble(k ? show(k) : held ? long[1] : '');
-    };
-    el.onpointerup = e => {
-      if (!start) return;
-      const k = kanaAt(e);
+    el.onpointerup = () => {
+      if (!pressed) return;
       const code = held ? long[0] : key;
       finish();
       padUsed = false;
       setSelecting(false);
-      type(held ? code : k ? JaT9.keysOf(k) : key, k);
+      type(code);
     };
     el.onpointercancel = finish;
     el.oncontextmenu = e => e.preventDefault();
@@ -519,10 +492,10 @@
     if (kind === 'kana') {
       b.classList.add('cross');
       for (let d = 1; d <= 4; d++) {
-        if (!FLICK[arg][d].trim()) continue;
+        if (!FACE[arg][d].trim()) continue;
         const s = document.createElement('small');
         s.className = 'd' + d;
-        s.textContent = FLICK[arg][d];
+        s.textContent = FACE[arg][d];
         b.append(s);
       }
       const hint = LONG[arg]?.[1] || '';
@@ -668,7 +641,7 @@
     pending = null;
     clearTimeout(timer);
     el.classList.remove('press', 'held');
-    flick.style.display = 'none';
+    popup.style.display = 'none';
     type(held ? LONG[code][0] : code);
   }
   function hold(physical, code) {
@@ -678,10 +651,10 @@
     p.timer = setTimeout(() => {
       p.held = true;
       el.classList.add('held');
-      flick.textContent = LONG[code][1];
-      flick.style.display = 'block';
-      flick.style.left = el.offsetLeft + el.offsetWidth / 2 + 'px';
-      flick.style.top = el.offsetTop + 'px';
+      popup.textContent = LONG[code][1];
+      popup.style.display = 'block';
+      popup.style.left = el.offsetLeft + el.offsetWidth / 2 + 'px';
+      popup.style.top = el.offsetTop + 'px';
     }, holdMs);
   }
   // 小键盘回车：短按上屏首选词，长按进入选词状态
