@@ -44,6 +44,10 @@
   #mode span { flex-direction:row; }
   #mode b { font-weight:400; color:var(--sub); font-size:14px; padding:0 2px; }
   #mode b.on { color:var(--accent); font-weight:700; font-size:18px; }
+  .cand .idx { font-size:11px; font-style:normal; font-weight:400; color:var(--sub); margin-right:3px; vertical-align:top; }
+  /* 小键盘选词状态：候选行高亮，序号突出 */
+  #barRow.selecting { background:var(--key); box-shadow:inset 0 0 0 2px var(--accent); border-radius:8px; }
+  #barRow.selecting .idx { font-size:12px; font-weight:700; color:#fff; background:var(--accent); border-radius:3px; padding:0 3px; }
   .cand sup { font-size:10px; font-weight:400; color:var(--sub); border:1px solid currentColor; border-radius:3px; padding:0 1px; margin-left:2px; line-height:1.2; }
   #compose .wavy { display:inline-block; line-height:20px; margin:0 1px; text-decoration:underline wavy; text-underline-offset:3px; }
   #barRow { display:flex; align-items:center; height:44px; }
@@ -124,6 +128,8 @@
   let digits = '';      // 正在组字的按键序列
   let locks = [];       // 已指定的假名
   let cursor = 0;       // 组字光标：下一个按键插在第几个按键之前
+  let padUsed = false;  // 正在用电脑小键盘输入：此时主键盘数字键用来选词
+  let selecting = false; // 选词状态：小键盘数字键按序号选词
   let cands = [];
   let assoc = [];
   let prev = '';        // 上一个上屏的词
@@ -255,13 +261,39 @@
       b.append(mark);
       b.title = T.similarTip;
     }
-    b.onclick = () => { grid.style.display = 'none'; fn(); };
+    b.onclick = () => { grid.style.display = 'none'; setSelecting(false); fn(); };
     return b;
   }
   function fill(box) {
-    box.replaceChildren(...(digits
+    const buttons = digits
       ? cands.map((c, i) => candButton(c.surface, i === 0 ? 'first' : '', () => pick(c), c.similar))
-      : assoc.map(s => candButton(s, 'assoc', () => pickAssoc(s)))));
+      : assoc.map(s => candButton(s, 'assoc', () => pickAssoc(s)));
+    if (padUsed) buttons.slice(0, 10).forEach((b, i) => {   // 序号对应主键盘的 1–9、0
+      const n = document.createElement('i');
+      n.className = 'idx';
+      n.textContent = (i + 1) % 10;
+      b.prepend(n);
+    });
+    box.replaceChildren(...buttons);
+  }
+  function choose(n) {   // 选第 n 个候选（从 0 起）
+    const list = digits ? cands : assoc;
+    if (n >= list.length) return;
+    grid.style.display = 'none';
+    const composing = digits;
+    composing ? pick(list[n]) : pickAssoc(list[n]);
+    if (selecting && !(composing && digits)) setSelecting(false);   // 只选了前半段时继续选
+  }
+  function setSelecting(on) {
+    selecting = on;
+    $('barRow').classList.toggle('selecting', on);
+    if (on) { padUsed = true; fill(bar); bar.scrollLeft = 0; }
+  }
+  const SYMBOLS = ['、', '。', '？', '！', '…', '「', '」'];
+  function showSymbols() {
+    if (digits && cands[0]) pick(cands[0]);
+    assoc = SYMBOLS.slice(); prev = '';
+    render();
   }
   function renderSide() {
     const items = [];
@@ -438,6 +470,8 @@
       const k = kanaAt(e);
       const code = held ? long[0] : key;
       finish();
+      padUsed = false;
+      setSelecting(false);
       type(held ? code : k ? JaT9.keysOf(k) : key, k);
     };
     el.onpointercancel = finish;
@@ -482,7 +516,7 @@
       b.onpointerdown = e => e.preventDefault();
       b.onclick = {
         space: () => (mode === 'num' ? insert(' ') : voice === 'key' ? mark() : space()), enter, back: backspace, clear: reset,
-        punct: () => { if (digits && cands[0]) pick(cands[0]); assoc = ['、', '。', '？', '！', '…', '「', '」']; prev = ''; render(); },
+        punct: showSymbols,
         mode: nextMode
       }[kind];
     }
@@ -588,9 +622,94 @@
   $('wipe').onclick = () => { out.value = ''; reset(); };
   $('forget').onclick = () => { try { localStorage.removeItem(STORE); } catch (e) {} JaT9.loadUser(null); reset(); };
 
+  // 电脑键盘的数字键和屏幕上的键一样：短按清音，按住出浊音 / 小假名（忽略系统连发）
+  let pending = null;   // 按下还没松开的数字键
+  function release() {
+    if (!pending) return;
+    const { code, timer, el, held } = pending;
+    pending = null;
+    clearTimeout(timer);
+    el.classList.remove('press', 'held');
+    flick.style.display = 'none';
+    type(held ? LONG[code][0] : code);
+  }
+  function hold(physical, code) {
+    const el = main.querySelector(`.key.cross[data-code="${code}"]`);
+    const p = pending = { physical, code, el, held: false };
+    el.classList.add('press');
+    p.timer = setTimeout(() => {
+      p.held = true;
+      el.classList.add('held');
+      flick.textContent = LONG[code][1];
+      flick.style.display = 'block';
+      flick.style.left = el.offsetLeft + el.offsetWidth / 2 + 'px';
+      flick.style.top = el.offsetTop + 'px';
+    }, holdMs);
+  }
+  // 小键盘回车：短按上屏首选词，长按进入选词状态
+  let enterTimer = 0, enterDown = false;
+  function releaseEnter() {
+    if (!enterDown) return;
+    enterDown = false;
+    if (!enterTimer) return;          // 已经按长按处理过了
+    clearTimeout(enterTimer);
+    enterTimer = 0;
+    digits ? cands.length && choose(0) : enter();
+  }
+  function holdEnter() {
+    enterDown = true;
+    enterTimer = setTimeout(() => {
+      enterTimer = 0;
+      if ((digits ? cands : assoc).length) setSelecting(true);
+      else enter();
+    }, holdMs);
+  }
+  document.addEventListener('keyup', e => {
+    if (pending && e.code === pending.physical) release();
+    if (e.code === 'NumpadEnter') releaseEnter();
+  });
+  window.addEventListener('blur', () => { release(); releaseEnter(); });
+
   document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    if (/^[0-9]$/.test(e.key)) type(digit(e.key));
+    const number = /^[0-9]$/.test(e.key);
+    if (number && e.repeat && mode !== 'num') { e.preventDefault(); return; }
+    if (e.code === 'NumpadEnter' && e.repeat) { e.preventDefault(); return; }
+    release();   // 打得快时上一个键还没松开，先按顺序输入它
+    releaseEnter();
+    const numpadKey = e.code.startsWith('Numpad');
+    if (selecting) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (number) choose((Number(e.key) + 9) % 10);
+      else if (e.code === 'NumpadEnter' || e.key === 'Enter' || e.key === ' ') choose(0);
+      else {                            // 其他键退出选词；退格、Esc、小数点只退出
+        setSelecting(false);
+        if (e.key !== 'Backspace' && e.key !== 'Escape' && e.code !== 'NumpadDecimal' && e.code !== 'NumpadSubtract') e.target.dispatchEvent(new KeyboardEvent('keydown', e));
+      }
+      return;
+    }
+    if (e.code === 'NumpadEnter') holdEnter();
+    else if (e.code === 'NumpadDecimal' && (e.key === '.' || e.key === ',')) {
+      if (mode === 'num') { insert(e.key); render(); }
+      else { showSymbols(); setSelecting(true); }
+    }
+    else if (e.code === 'NumpadSubtract' || e.code === 'NumpadAdd') {   // 减号回退，加号重输；数字模式下照常输入符号
+      if (mode === 'num') { insert(e.key); render(); }
+      else e.code === 'NumpadSubtract' ? backspace() : reset();
+    }
+    else if (e.code === 'NumpadDivide') { if (!e.repeat) nextMode(); }   // 除号切换 平假名 → 片假名 → 数字
+    else if (number) {
+      if (!numpadKey && padUsed && mode !== 'num' && (digits ? cands : assoc).length) {
+        if (!e.repeat) choose((Number(e.key) + 9) % 10);
+        e.preventDefault();
+        return;
+      }
+      padUsed = numpadKey;
+      const code = digit(e.key);
+      if (mode !== 'num' && voice === 'long' && LONG[code]) hold(e.code, code);
+      else type(code);
+    }
     else if (e.key === 'Backspace') backspace();
     else if (e.key === ' ') space();
     else if (e.key === '-' || e.key === '*') mark(e.key);

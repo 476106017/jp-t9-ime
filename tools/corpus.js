@@ -71,12 +71,29 @@ const idOf = key => {
 const count = (a, b) => { const k = a * 1048576 + b; bi.set(k, (bi.get(k) || 0) + 1); };
 const tri = new Map();   // 「前两个词」→ 后一个词的次数，只用于联想
 
+// 隔着助词的「名词 → 谓语」搭配（壁が…壊す）。谓语只记汉字词干，壊す / 壊し / 壊され 算同一个
+const NOUN = /^[一-龠々ァ-ヴー]+$/, PRED = /([一-龠々]+)[ぁ-ん]+$/, CASE = new Set(['が', 'を', 'は', 'も', 'に']);
+const collo = new Map();
+function collocate(keys) {
+  const surface = keys.map(k => (k ? k.split('\t')[1] : ''));
+  for (let i = 0; i + 2 < surface.length; i++) {
+    if (!NOUN.test(surface[i]) || !CASE.has(surface[i + 1])) continue;
+    for (let j = i + 2; j < Math.min(surface.length, i + 5); j++) {
+      if (CASE.has(surface[j])) break;   // 中间又出现别的成分，不算
+      const m = PRED.exec(surface[j]);
+      if (m) { const k = surface[i] + ' ' + m[1]; collo.set(k, (collo.get(k) || 0) + 1); break; }
+    }
+  }
+}
+
 let lines = 0;
 for (const line of fs.readFileSync(process.argv[2], 'utf8').split('\n')) {
   if (!line || line.length > 60) continue;
   let prev = 0, prev2 = -1;
   uni[0]++;
-  for (const key of segment(line)) {
+  const keys = segment(line);
+  collocate(keys);
+  for (const key of keys) {
     if (key === null) { prev = prev2 = -1; continue; }
     const id = idOf(key);
     uni[id]++;
@@ -116,11 +133,12 @@ for (const [k, c] of tri) {
   contexts.get(key).push([d, c]);
 }
 const triples = [...contexts].map(([k, list]) => k + ' ' + list.sort((x, y) => y[1] - x[1]).slice(0, 8).map(x => x[0]).join(' '));
+const collos = [...collo].filter(([, c]) => c >= 2).map(([k, c]) => k + ' ' + c).sort();
 const total = uni.reduce((s, x) => s + x, 0);
 const pack = s => zlib.gzipSync(Buffer.from(s, 'utf8'), { level: 9 }).toString('base64');
 const out = process.argv[3] || path.join(root, 'corpus-data.js');
 fs.writeFileSync(out,
   '// 由 tools/corpus.js 生成的词频与词间搭配统计。来源: Tatoeba (CC BY 2.0 FR)、RealPersonaChat (CC BY-SA 4.0)。\n' +
   '// 本文件按 CC BY-SA 4.0 提供，署名见 licenses/corpus-NOTICE.txt\n' +
-  `globalThis.CORPUS={total:${total},\nvocab:"${pack(vocab.join('\n'))}",\nbigram:"${pack(pairs.map(p => p.join(' ')).join('\n'))}",\ntrigram:"${pack(triples.join('\n'))}"};\n`);
-console.log(`分句 ${lines}，词 ${vocab.length}，搭配 ${pairs.length}，输出 ${(fs.statSync(out).size / 1e6).toFixed(1)} MB`);
+  `globalThis.CORPUS={total:${total},\nvocab:"${pack(vocab.join('\n'))}",\nbigram:"${pack(pairs.map(p => p.join(' ')).join('\n'))}",\ntrigram:"${pack(triples.join('\n'))}",\ncollo:"${pack(collos.join('\n'))}"};\n`);
+console.log(`分句 ${lines}，词 ${vocab.length}，搭配 ${pairs.length}，隔词搭配 ${collos.length}，输出 ${(fs.statSync(out).size / 1e6).toFixed(1)} MB`);

@@ -41,7 +41,7 @@
   const BEAM = 60;          // 每个位置保留的路径数
   const RAW_COST = 20000;   // 词库之外的单个假名
   // Mozc 的代价是为读音确定的输入训练的；九键读音有歧义，需要额外抑制碎片化切分
-  const tune = { word: 0, single: 400, content: 2000, func: 1000, link: 1, open: 2000, lm: 1, mix: 0.85, margin: 1500, fuzzy: 2000, approx: true, halfLife: 14 };
+  const tune = { word: 0, single: 400, content: 2000, func: 1000, link: 1, open: 2000, lm: 1, mix: 0.85, margin: 1500, fuzzy: 2000, approx: true, halfLife: 14, collo: 400, colloMax: 2000 };
   const penalty = e => tune.word + (e.reading.length === 1 ? tune.single : 0) - (e.common === 2 ? tune.content : e.common ? tune.func : 0);
 
   let byKeys = new Map();   // 按键串 → 词条（代价升序）
@@ -52,6 +52,18 @@
   let openEnd = new Set();  // 不宜收尾的词性
 
   // ---------- 语料搭配 (词编号 0 = 句首/句尾，-1 = 语料里没见过) ----------
+  // 隔着助词的「名词 → 谓语」搭配（壁が…壊す），相邻词频看不到这一层
+  const collo = new Map();   // 「名词 谓语汉字」→ 次数
+  const CASE = new Set(['が', 'を', 'は', 'も', 'に']);
+  const NOUN = /^[一-龠々ァ-ヴー]+$/, PRED = /([一-龠々]+)[ぁ-ん]+$/;
+  const colloBonus = (noun, e) => {
+    const m = noun && PRED.exec(e.surface);
+    const c = m && collo.get(noun + ' ' + m[1]);
+    return c ? Math.min(tune.colloMax, tune.collo * Math.log2(1 + c)) : 0;
+  };
+  // 这个节点是「名词＋助词」时，记下那个名词
+  const nounBefore = (p, e) => (CASE.has(e.surface) && p.e && NOUN.test(p.e.surface) ? p.e.surface : '');
+
   let total = 1;
   const uni = [];                 // 词编号 → 次数
   const vocabSurface = [];        // 词编号 → 表记
@@ -124,6 +136,10 @@
       [data.dict, data.conn, corpus.vocab, corpus.bigram, corpus.trigram].map(gunzip));
     const text = buf => new TextDecoder().decode(buf);
     const wordIds = loadCorpus(corpus, text(vocabBuf), text(bigramBuf), text(trigramBuf));
+    for (const line of text(await gunzip(corpus.collo)).split('\n')) {
+      const i = line.lastIndexOf(' ');
+      collo.set(line.slice(0, i), +line.slice(i + 1));
+    }
     conn = new Int16Array(connBuf);
     NL = data.nl;
     openEnd = new Set(data.open);
@@ -279,11 +295,13 @@
       const seenWord = new Set();
       const kept = [];
       for (const node of list) {
-        const c = perR.get(node.r) || 0;
-        const id = node.r * BASE + node.w;
-        if (c >= 4 || (node.w >= 0 && seenWord.has(id))) continue;
+        // 带着名词的助词节点要分开保留，否则「壁が」会被「首が」挤掉，后面的动词就无从比较
+        const group = node.noun ? -node.r : node.r;
+        const c = perR.get(group) || 0;
+        const id = node.r * BASE + node.w + (node.noun || '');
+        if (c >= (node.noun ? 8 : 4) || (node.w >= 0 && seenWord.has(id))) continue;
         seenWord.add(id);
-        perR.set(node.r, c + 1);
+        perR.set(group, c + 1);
         kept.push(node);
         if (kept.length >= BEAM) break;
       }
@@ -299,13 +317,13 @@
         for (const { e, extra } of matches) {
           let first = null, second = null, c1 = Infinity, c2 = Infinity;
           for (const p of at[i]) {
-            const c = p.cost + tune.link * conn[p.r * NL + e.l] + tune.lm * lmCost(p.w, e.w);
+            const c = p.cost + tune.link * conn[p.r * NL + e.l] + tune.lm * lmCost(p.w, e.w) - colloBonus(p.noun, e);
             if (c < c1) { second = first; c2 = c1; first = p; c1 = c; }
             else if (c < c2) { second = p; c2 = c; }
           }
           const w = e.cost - boost(e) + penalty(e) + extra;
-          at[j].push({ cost: c1 + w, r: e.r, w: e.w, prev: first, e, fuzzy: extra > 0 });
-          if (second) at[j].push({ cost: c2 + w, r: e.r, w: e.w, prev: second, e, fuzzy: extra > 0 });
+          at[j].push({ cost: c1 + w, r: e.r, w: e.w, prev: first, e, fuzzy: extra > 0, noun: nounBefore(first, e) });
+          if (second) at[j].push({ cost: c2 + w, r: e.r, w: e.w, prev: second, e, fuzzy: extra > 0, noun: nounBefore(second, e) });
         }
       }
       const kana = locks[i]?.[0] || ROWS[digits[i]][0];
