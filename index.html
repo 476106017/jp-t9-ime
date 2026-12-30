@@ -41,6 +41,7 @@
   #mode b { font-weight:400; color:var(--sub); font-size:14px; padding:0 2px; }
   #mode b.on { color:var(--accent); font-weight:700; font-size:18px; }
   .cand sup { font-size:10px; font-weight:400; color:var(--sub); border:1px solid currentColor; border-radius:3px; padding:0 1px; margin-left:2px; line-height:1.2; }
+  #compose .wavy { display:inline-block; line-height:1.1; margin:0 1px; text-decoration:underline wavy; text-underline-offset:3px; }
   #barRow { display:flex; align-items:center; height:44px; }
   #bar { flex:1; display:flex; gap:2px; overflow-x:auto; padding:0 6px; scrollbar-width:none; touch-action:pan-x; }
   #bar::-webkit-scrollbar { display:none; }
@@ -181,7 +182,7 @@
     if (mode === 'num') { if (symbol) insert(symbol); return; }
     if (!digits) return;
     const i = digits.length - 1;
-    const next = JaT9.modify(digits[i], locks[i]);
+    const next = JaT9.modify(digits[i], locks[i]?.length === 1 ? locks[i] : null);
     if (!next) return;
     digits = digits.slice(0, i) + next[0];
     locks[i] = next[1];
@@ -236,7 +237,7 @@
   function renderSide() {
     const items = [];
     let pos = -1;   // 第一个还没指定假名的位置
-    for (let i = 0; i < digits.length; i++) if (!locks[i]) { pos = i; break; }
+    for (let i = 0; i < digits.length; i++) if (!locks[i] || locks[i].length > 1) { pos = i; break; }
     if (digits && pos >= 0) {
       for (const k of JaT9.rankKana(digits, locks, pos)) items.push([show(k), () => { locks[pos] = k; render(); }]);
     } else if (!digits) {
@@ -256,17 +257,17 @@
     if (mode === 'kata') cands = kataOnly(cands);
     // 预读行与首个覆盖全部按键的候选保持一致（联想词只取已输入的部分）
     const full = cands.find(c => c.len === digits.length);
-    // 已经指定的假名（左栏点选或滑动输入）加下划线
+    // 已经确定的假名加下划线；还有两种可能的加波浪线
     // 联想词只显示已输入部分；补过「っ」的词读音比按键长，整个显示
     const reading = full ? (full.kind === 'predict' ? full.reading.slice(0, digits.length) : full.reading) : '';
     let extra = reading.length - digits.length, at = 0;
     $('compose').replaceChildren(...Array.from(reading, k => {
-      const added = k === 'っ' && extra > 0 && locks[at] !== 'っ';
+      const added = k === 'っ' && extra > 0 && !locks[at]?.includes('っ');
       if (added) extra--;
       const i = added ? -1 : at++;
       const span = document.createElement('span');
       span.textContent = show(k);
-      if (locks[i]) span.className = 'lock';
+      if (locks[i]) span.className = locks[i].length > 1 ? 'wavy' : 'lock';
       return span;
     }));
     fill(bar);
@@ -299,19 +300,22 @@
     return dy < 0 ? 2 : 4;
   }
 
-  // 长按后的编码和浮框提示
+  // 长按后的编码、浮框提示，以及长按后向 左 / 上 / 右 / 下 滑动能指定的假名（下标 1–4）
+  // 同一方向有两个假名时，读音下显示波浪线，表示还没确定是哪一个
   const LONG = {
-    '1': ['a', '小'], '2': ['b', '゛'], '3': ['c', '゛'], '4': ['d', '゛小'],
-    '6': ['f', '゛゜'], '8': ['h', '小'], '0': ['i', '小']
+    '1': ['a', '小', ['', 'ぃ', 'ぅゔ', 'ぇ', 'ぉ']], '2': ['b', '゛', ['', 'ぎ', 'ぐ', 'げ', 'ご']],
+    '3': ['c', '゛', ['', 'じ', 'ず', 'ぜ', 'ぞ']], '4': ['d', '゛小', ['', 'ぢ', 'っづ', 'で', 'ど']],
+    '6': ['f', '゛゜', ['', 'びぴ', 'ぶぷ', 'べぺ', 'ぼぽ']], '8': ['h', '小', ['', '', 'ゅ', '', 'ょ']],
+    '0': ['i', '小', ['', '', '', '', '']]
   };
 
   function bindKana(el, key) {
     let start = null, timer = 0, held = false;
     const long = LONG[key];
     const kanaAt = e => {
-      if (held || mode === 'num') return null;   // 长按之后、数字模式下，手指移动不起作用
+      if (mode === 'num') return null;
       const d = direction(e.clientX - start.x, e.clientY - start.y);
-      const k = d ? FLICK[key][d] : null;
+      const k = d ? (held ? long[2] : FLICK[key])[d] : null;
       return k && k !== ' ' ? k : null;
     };
     const bubble = text => {
@@ -350,7 +354,7 @@
       const k = kanaAt(e);
       const code = held ? long[0] : key;
       finish();
-      type(k ? JaT9.keysOf(k) : code, k);
+      type(held ? code : k ? JaT9.keysOf(k) : key, k);
     };
     el.onpointercancel = finish;
     el.oncontextmenu = e => e.preventDefault();

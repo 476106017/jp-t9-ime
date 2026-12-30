@@ -201,11 +201,11 @@
   const rank = e => e.cost + tune.lm * lmCost(-1, e.w);
   const costOf = e => rank(e) - boost(e);
 
-  // locks[i] 非空时，第 i 个假名必须与之相同
+  // locks[i] 非空时，第 i 个假名必须是其中之一（一个字 = 已确定，两个字 = 还有两种可能）
   const fits = (reading, locks, from) => {
     for (let i = 0; i < reading.length && from + i < locks.length; i++) {
       const l = locks[from + i];
-      if (l && l !== reading[i]) return false;
+      if (l && !l.includes(reading[i])) return false;
     }
     return true;
   };
@@ -234,7 +234,7 @@
     if (i === codes.length) return j === reading.length ? 0 : -1;
     if (j === reading.length) return -1;
     const code = codes[i], kana = reading[j], lock = locks[from + i];
-    if (!lock || lock === kana) {
+    if (!lock || lock.includes(kana)) {
       const own = KEY_OF[kana];
       let miss = -1;
       if (own === code || (code === 'd' && kana === 'っ')) miss = 0;
@@ -308,7 +308,7 @@
           if (second) at[j].push({ cost: c2 + w, r: e.r, w: e.w, prev: second, e, fuzzy: extra > 0 });
         }
       }
-      const kana = locks[i] || ROWS[digits[i]][0];
+      const kana = locks[i]?.[0] || ROWS[digits[i]][0];
       at[i + 1].push({ cost: at[i][0].cost + RAW_COST, r: 0, w: -1, prev: at[i][0], e: { reading: kana, surface: kana } });
     }
     const out = [];
@@ -326,7 +326,7 @@
 
   // 左栏顺序：把每个假名代入第 pos 位，整句代价低的排前面（代价相同保持五十音顺序）
   function rankKana(digits, locks, pos) {
-    const all = Array.from(ROWS[digits[pos]]);
+    const all = Array.from(locks[pos] || ROWS[digits[pos]]);
     if (all.length < 2 || !conn) return all;
     const cost = new Map(all.map(k => {
       const trial = locks.slice();
@@ -440,7 +440,7 @@
     for (let len = Math.min(n - 1, maxLen); len >= 1; len--) {
       lookup(digits.slice(0, len), locks, 0, len === 1 ? 20 : 8).forEach(e => put(e.surface, e.reading, len, 'partial'));
     }
-    Array.from(ROWS[digits[0]]).filter(k => !locks[0] || locks[0] === k).slice(0, 5)
+    Array.from(ROWS[digits[0]]).filter(k => !locks[0] || locks[0].includes(k)).slice(0, 5)
       .forEach(k => put(k, k, 1, 'partial'));
     return out;
   }

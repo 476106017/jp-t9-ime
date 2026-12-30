@@ -14,7 +14,7 @@
       approx: '近似匹配：漏按浊点或「っ」时也给出候选（带「似」角标）',
       similarMark: '似', similarTip: '近似匹配：补上了漏按的浊点、小假名或「っ」',
       space: '空格', select: '选定', clear: '重输', dismiss: '清除联想', newline: '换行', confirm: '确定',
-      helpLong: '点按：清音。长按：浊音、半浊音、小假名（た键长按含 っ，は键长按含 ぱ）。滑动：直接指定假名。',
+      helpLong: '点按：清音。长按：浊音、半浊音、小假名（た键长按含 っ，は键长按含 ぱ）。滑动：直接指定假名。长按后滑动：指定浊音或小假名（有两种可能时显示波浪线）。',
       helpKey: '点按：清音。浊音、半浊音、小假名：按完再按右下角「゛゜小」（た行含 っ，は行含 ぱ）。滑动：直接指定假名。',
       helpKeys: '电脑键盘：0–9，- 或 * 为浊点，空格选首词，回车确定。'
     },
@@ -31,7 +31,7 @@
       approx: 'あいまい一致：濁点や「っ」を省いても候補を表示（「似」マーク付き）',
       similarMark: '似', similarTip: 'あいまい一致：省かれた濁点・小文字・「っ」を補いました',
       space: '空白', select: '選択', clear: 'クリア', dismiss: '閉じる', newline: '改行', confirm: '確定',
-      helpLong: 'タップ：清音。長押し：濁音・半濁音・小文字（たキーは「っ」、はキーは「ぱ」行も含む）。フリック：かなを直接指定。',
+      helpLong: 'タップ：清音。長押し：濁音・半濁音・小文字（たキーは「っ」、はキーは「ぱ」行も含む）。フリック：かなを直接指定。長押し後にフリック：濁音・小文字を指定（二通りある場合は波線）。',
       helpKey: 'タップ：清音。濁音・半濁音・小文字はかなの後に右下の「゛゜小」（た行は「っ」、は行は「ぱ」行も含む）。フリック：かなを直接指定。',
       helpKeys: 'キーボード：0–9、- か * で濁点、スペースで第一候補、Enter で確定。'
     },
@@ -48,7 +48,7 @@
       approx: 'Fuzzy match: still suggest words when ゛ or っ is left out (marked ≈)',
       similarMark: '≈', similarTip: 'Fuzzy match: a missing ゛, small kana or っ was filled in',
       space: 'Space', select: 'Select', clear: 'Clear', dismiss: 'Dismiss', newline: 'Enter', confirm: 'OK',
-      helpLong: 'Tap: plain kana. Long-press: voiced, semi-voiced and small kana (た includes っ, は includes ぱ). Flick: pick an exact kana.',
+      helpLong: 'Tap: plain kana. Long-press: voiced, semi-voiced and small kana (た includes っ, は includes ぱ). Flick: pick an exact kana. Long-press then flick: pick a voiced or small kana (wavy underline if two are possible).',
       helpKey: 'Tap: plain kana. For voiced, semi-voiced and small kana, press ゛゜小 after the kana (た row includes っ, は row includes ぱ). Flick: pick an exact kana.',
       helpKeys: 'Keyboard: 0–9, - or * for ゛, Space picks the first word, Enter confirms.'
     }
