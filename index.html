@@ -14,6 +14,7 @@
          height:100vh; height:100dvh; display:flex; flex-direction:column; max-width:480px; margin:0 auto; overflow:hidden; }
   header { display:flex; justify-content:space-between; align-items:center; padding:10px 12px 6px; font-size:13px; color:var(--sub); }
   header { flex-wrap:wrap; gap:2px 8px; }
+  header a { color:var(--accent); text-decoration:none; padding:4px 8px; }
   header button { border:0; background:none; color:var(--accent); font:inherit; cursor:pointer; padding:4px 8px; }
   #output { flex:1; min-height:60px; margin:0 12px 8px; padding:12px; background:var(--key); border:0; border-radius:10px;
             font:inherit; font-size:19px; line-height:1.6; color:var(--text); resize:none; outline:none; }
@@ -80,7 +81,7 @@
 <body>
 <header>
   <span id="info"></span>
-  <span><button id="settings" data-t="settings"></button><button id="copy" data-t="copy"></button><button id="wipe" data-t="wipe"></button><button id="forget" data-t="forget"></button></span>
+  <span><button id="settings" data-t="settings"></button><button id="copy" data-t="copy"></button><button id="wipe" data-t="wipe"></button><button id="forget" data-t="forget"></button><a id="apk" data-t="apk" href="https://github.com/476106017/jp-t9-ime/releases" target="_blank" rel="noopener" hidden></a></span>
 </header>
 <div id="panel" hidden>
   <div data-t="voiceTitle"></div>
@@ -610,6 +611,7 @@
   applyMode();
   applyVoice();
   if (!ime) out.focus();
+  $('apk').hidden = !location.protocol.startsWith('http');   // 安卓应用内的页面不显示下载链接
   JaT9.load(window.MOZC, window.CORPUS).then(() => {
     $('info').textContent = `${T.name} · ${T.words(JaT9.size().toLocaleString(T.htmlLang))}`;
     render();

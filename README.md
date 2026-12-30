@@ -3,6 +3,9 @@
 用网页实现的日语九键输入法：每个假名只按一次所在行的键，整句由词库和语料推断，带联想。
 A browser-based Japanese keypad IME: one tap per kana, whole sentences are predicted.
 
+在线试用：https://476106017.github.io/jp-t9-ime/
+安卓版下载：https://github.com/476106017/jp-t9-ime/releases （预发布，尚未真机测试）
+
 ## 功能
 
 - 点按输入清音，长按输入浊音、半浊音、小假名和「っ」（也可在设置里改为右下角浊点键）
