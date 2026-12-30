@@ -24,7 +24,7 @@
   #compose .caret { display:inline-block; width:2px; height:20px; margin:0 4px; vertical-align:middle; background:var(--accent); animation:blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity:0; } }
   #compose { cursor:text; font-size:17px; }
-  .key .long { position:absolute; top:3px; right:5px; font-size:10px; color:var(--accent); opacity:.8; }
+  .key .long { position:absolute; top:2px; right:5px; font-size:15px; line-height:1.1; color:var(--accent); }
   .key.cross { position:relative; }
   .key.held { background:var(--accent); color:#fff; }
   .key.held small { color:#fff; }
@@ -37,8 +37,11 @@
   #panel .slider output { min-width:64px; text-align:right; color:var(--sub); }
   #panel .slider.off { opacity:.4; }
   #panel .sep { margin-top:6px; padding-top:6px; border-top:1px solid var(--panel); line-height:1.6; }
-  .key .num { position:absolute; top:3px; left:6px; font-size:10px; font-style:normal; color:var(--sub); opacity:.8; }
-  .key.held .num { color:#fff; }
+  .key .num { position:absolute; top:2px; left:5px; font-size:14px; line-height:1.1; font-style:normal; color:var(--sub); }
+  .key.held .num, .key.held .long { color:#fff; }
+  .key .long.small { top:auto; right:auto; bottom:2px; left:5px; font-size:14px; }
+  .key .roman { position:absolute; bottom:2px; right:6px; font-size:17px; line-height:1.1; font-style:normal; font-weight:700; color:var(--text); }
+  .key.held .roman { color:#fff; }
   #main.mode-num .key.cross small, #main.mode-num .key.cross em { display:none; }
   #main.mode-num .key.cross span { font-size:26px; }
   #mode span { flex-direction:row; }
@@ -66,9 +69,10 @@
   /* 假名键：中间是点按，四周是对应方向的滑动 */
   .key.cross { display:grid; grid-template:repeat(3,1fr) / repeat(3,1fr); place-items:center; padding:3px 6px; }
   .cross span { grid-area:2 / 2; line-height:1; }
-  .cross small { font-size:12px; line-height:1; letter-spacing:0; }
+  .cross small { font-size:14px; line-height:1; letter-spacing:0; }
   .cross .d1 { grid-area:2 / 1; } .cross .d2 { grid-area:1 / 2; } .cross .d3 { grid-area:2 / 3; } .cross .d4 { grid-area:3 / 2; }
   .key.fn { background:var(--fn); font-size:16px; }
+  .cross span { font-size:23px; }
   .key:active, .key.press { filter:brightness(.88); }
   #flick { position:absolute; z-index:3; min-width:56px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.3); display:none; pointer-events:none; background:var(--accent); color:#fff; font-size:24px; border-radius:8px; padding:6px 14px; transform:translate(-50%,-100%); }
   #grid { display:none; position:absolute; inset:0; background:var(--panel); padding:6px; overflow-y:auto; flex-wrap:wrap; align-content:flex-start; gap:6px; z-index:2; touch-action:pan-y; }
@@ -497,15 +501,24 @@
         s.textContent = FLICK[arg][d];
         b.append(s);
       }
-      if (LONG[arg] && LONG[arg][1]) {
+      const hint = LONG[arg]?.[1] || '';
+      for (const [text, cls] of [[hint.replace('小', ''), 'long'], [hint.includes('小') ? '小' : '', 'long small']]) {
+        if (!text) continue;
         const s = document.createElement('em');
-        s.className = 'long';
-        s.textContent = LONG[arg][1];
+        s.className = cls;
+        s.textContent = text;
         b.append(s);
       }
       const num = document.createElement('em');
       num.className = 'num';
       b.dataset.code = arg;
+      const roman = { '1': 'a', '0': 'w', '2': 'k', '3': 's', '4': 't', '5': 'n', '6': 'h', '7': 'm', '8': 'y', '9': 'r' }[arg];
+      if (roman) {
+        const r = document.createElement('em');
+        r.className = 'roman';
+        r.textContent = roman;
+        b.append(r);
+      }
       b.append(num);
       bindKana(b, arg);
     }
