@@ -24,6 +24,11 @@
   #compose .caret { display:inline-block; width:2px; height:20px; margin:0 4px; vertical-align:middle; background:var(--accent); animation:blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity:0; } }
   #compose { cursor:text; font-size:17px; }
+  /* 右边是按过的数字键，长按的用蓝色；太长时只露出最后几位 */
+  #composeRow { display:flex; align-items:center; }
+  #compose { flex:1; min-width:0; }
+  #codes { flex:none; max-width:40%; overflow:hidden; display:flex; justify-content:flex-end; padding:0 12px 0 8px; font-size:15px; letter-spacing:1px; color:var(--sub); }
+  #codes b { font-weight:700; color:var(--accent); }
   .key .long { position:absolute; top:3px; right:5px; font-size:14px; font-style:normal; line-height:1.1; color:var(--accent); }
   .key.cross { position:relative; }
   .key.held { background:var(--accent); color:#fff; }
@@ -104,7 +109,7 @@
 <textarea id="output" lang="ja" inputmode="none"></textarea>
 
 <div id="keyboard">
-  <div id="compose" lang="ja"></div>
+  <div id="composeRow"><div id="compose" lang="ja"></div><div id="codes"></div></div>
   <div id="barRow" lang="ja"><div id="bar"></div><button id="more" title="展开候选">▾</button></div>
   <div id="main" lang="ja">
     <div id="side"></div>
@@ -381,6 +386,13 @@
       if (locks[i]) span.className = 'lock';
       return span;
     }));
+    // 长按的数字用蓝色；设成右下角浊点键时没有长按，改为在数字后面跟一个蓝色 ^
+    $('codes').replaceChildren(...Array.from(digits).flatMap(c => {
+      const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+      const short = Object.keys(LONG).find(k => LONG[k][0] === c);   // 浊音编码对应的按键
+      if (!short) return [make('span', digit(c))];
+      return voice === 'key' ? [make('span', digit(short)), make('b', '^')] : [make('b', digit(short))];
+    }));
     placeCaret();
     fill(bar);
     bar.scrollLeft = 0;
@@ -584,6 +596,7 @@
     try { localStorage.setItem(ORDER, numpad ? 'pad' : 'phone'); } catch (e) {}
     $('phoneOrder').blur();
     applyMode();
+    render();
   };
   $('approx').checked = JaT9.tune.approx;
   $('approx').onchange = () => {
