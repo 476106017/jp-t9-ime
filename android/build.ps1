@@ -12,7 +12,7 @@ function Invoke-Tool($exe) { & $exe @args; if ($LASTEXITCODE -ne 0) { throw "$ex
 
 if (Test-Path $out) { Remove-Item -Recurse -Force -Confirm:$false $out }
 New-Item -ItemType Directory -Force "$out\assets", "$out\classes", "$out\dex", "$out\gen" | Out-Null
-foreach ($f in 'index.html', 'i18n.js', 'common.js', 'engine.js', 'mozc-data.js', 'corpus-data.js') {
+foreach ($f in 'index.html', 'i18n.js', 'common.js', 'engine.js', 'double.js', 'mozc-data.js', 'corpus-data.js') {
     Copy-Item (Join-Path $repo $f) "$out\assets\"
 }
 Copy-Item -Recurse (Join-Path $repo 'licenses') "$out\assets\licenses"

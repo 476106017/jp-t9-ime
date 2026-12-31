@@ -1,0 +1,23 @@
+// 用法: node test/double.js    检查双拼的拆键规则
+require('../double.js');
+const { parse, encode } = globalThis.JaDouble;
+let failed = 0;
+const check = (name, got, want) => { const ok = got === want; if (!ok) failed++; console.log(ok ? '通过' : '失败', name, got, ok ? '' : '应为 ' + want); };
+const kana = (keys, force) => { const r = parse(keys, force); return r && r.units.map(u => u.kana).join('|') + (r.pend < 0 ? '' : '+' + keys[r.pend]); };
+check('きゃっと', kana('27146'), 'きゃ|っ|と');
+check('打到一半', kana('2714'), 'きゃ|う');
+check('单独元音', kana('5213'), 'な|い');
+check('こーひー', kana('261631'), 'こ|っ|ひ|っ');
+check('连续元音', kana('1213'), 'あ|い');
+check('ん', kana('3500351300'), 'せ|ん|せ|い|ん');
+check('缺元音', kana('2'), '+2');
+check('っ 后面缺元音', kana('18'), 'っ+8');
+check('っ 后接や行', kana('1826'), 'っ|や+6');
+check('偶数个键但元音不成立', kana('17'), 'っ+7');
+check('指定 っ 后不再跳', kana('2714', i => (i === 2 ? 'lone' : '')), 'きゃ|っ+4');
+check('指定元音后不再跳', kana('146', i => (i === 0 ? 'vowel' : '')), 'う+6');
+check('辅音后不能补字', kana('21'), null);
+check('单独小 ゅ', kana('4588'), 'て|ゅ');
+check('没有的音', kana('83'), null);
+check('编码往返', encode('がっこうきゃっとこーひーふぁん'), '2212614' && encode('かっこうきゃっとこーひーふあん'));
+process.exit(failed ? 1 : 0);

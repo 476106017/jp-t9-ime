@@ -35,7 +35,19 @@
   }
 
   const toKata = s => s.replace(/[ぁ-ゔ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
-  const keysOf = reading => Array.from(reading, c => KEY_OF[c] || '?').join('');
+
+  // 两套编码共用同一个引擎，都是一个假名一个编码：
+  //   nine   九键：编码是所在的行；清音、浊音分开
+  //   double 双拼：元音已知，编码就是清音假名本身，只有清浊、大小（か/が、っ/ー、あ/ぁ）不分
+  const DOUBLE_ROWS = {};
+  for (const group of ('かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ ' +
+    'あぁ いぃ うぅゔ えぇ おぉ わゎ っー な に ぬ ね の ま み む め も や ゆ よ ゃ ゅ ょ ら り る れ ろ を ん').split(' ')) DOUBLE_ROWS[group[0]] = group;
+  const DOUBLE_KEY = {};
+  for (const [k, chars] of Object.entries(DOUBLE_ROWS)) for (const c of chars) DOUBLE_KEY[c] = k;
+  let scheme = 'nine', keyOf = KEY_OF, rows = ROWS;
+  const encode = (reading, table) => Array.from(reading, c => table[c] || '?').join('');
+  const keysOf = reading => encode(reading, keyOf);
+  const nineKeys = reading => encode(reading, KEY_OF);
 
   const SPAN_LIMIT = 150;    // 每段按键最多考虑的同键词
   const BEAM = 60;          // 每个位置保留的路径数
@@ -46,6 +58,7 @@
 
   let byKeys = new Map();   // 按键串 → 词条（代价升序）
   let sortedKeys = [];
+  const indexes = {};       // 编码方案 → { byKeys, sortedKeys }，双拼的到用时才建
   let bySurface = [];
   let conn = null, NL = 0;
   let maxLen = 1, count = 0;
@@ -176,7 +189,7 @@
     for (const line of new TextDecoder().decode(dictBuf).split('\n')) {
       const tab = line.indexOf('\t');
       const reading = line.slice(0, tab);
-      const keys = keysOf(reading);
+      const keys = nineKeys(reading);
       let list = byKeys.get(keys);
       if (!list) byKeys.set(keys, list = []);
       for (const item of line.slice(tab + 1).split(';')) {
@@ -191,7 +204,7 @@
     for (const list of byKeys.values()) list.sort((a, b) => rank(a) - rank(b));
     for (const list of byKeys.values()) {
       for (const e of list) {
-        const key = looseOf(keysOf(e.reading.replace(/っ/g, '')));
+        const key = looseOf(nineKeys(e.reading.replace(/っ/g, '')));
         let group = looseIndex.get(key);
         if (!group) looseIndex.set(key, group = []);
         group.push(e);
@@ -199,6 +212,29 @@
     }
     for (const list of looseIndex.values()) list.sort((a, b) => rank(a) - rank(b));
     sortedKeys = Array.from(byKeys.keys()).sort();
+    indexes.nine = { byKeys, sortedKeys };
+    setScheme(scheme);
+  }
+
+  function setScheme(name) {
+    scheme = name;
+    keyOf = name === 'double' ? DOUBLE_KEY : KEY_OF;
+    rows = name === 'double' ? DOUBLE_ROWS : ROWS;
+    if (!indexes.nine) return;          // 词库还没载入，载入后会再调用
+    if (!indexes[name]) {
+      const map = new Map(), order = new Map();
+      for (const list of indexes.nine.byKeys.values()) {
+        for (const e of list) {
+          const keys = keysOf(e.reading);
+          const same = map.get(keys);
+          if (same) same.push(e); else map.set(keys, [e]);
+          order.set(e, rank(e));
+        }
+      }
+      for (const list of map.values()) if (list.length > 1) list.sort((a, b) => order.get(a) - order.get(b));
+      indexes[name] = { byKeys: map, sortedKeys: Array.from(map.keys()).sort() };
+    }
+    ({ byKeys, sortedKeys } = indexes[name]);
   }
 
   // ---------- 用户学习 ----------
@@ -227,7 +263,7 @@
         for (const [s, n] of Object.entries(m)) user.next[prev][s] = { w: n, t };
       }
       for (const [id, x] of Object.entries(data.words || {})) {
-        const keys = keysOf(x.reading);
+        const keys = nineKeys(x.reading);
         (user.picks[keys] ||= {})[x.surface] = { reading: x.reading, w: (data.freq || {})[id] || 1, t };
       }
     }
@@ -365,7 +401,7 @@
           if (second) add(second, c2);
         }
       }
-      const kana = locks[i]?.[0] || ROWS[digits[i]][0];
+      const kana = locks[i]?.[0] || rows[digits[i]][0];
       at[i + 1].push({ cost: at[i][0].cost + RAW_COST, r: 0, w: -1, prev: at[i][0], e: { reading: kana, surface: kana } });
     }
     const out = [];
@@ -382,6 +418,9 @@
     }
     return out;
   }
+
+  // 整句首选的代价，用来比较两种拆法
+  const bestCost = digits => (digits ? sentences(digits, [], false)[0]?.cost ?? Infinity : 0);
 
   // ---------- 前缀联想：按键还没打完的词 ----------
   function lowerBound(arr, x, get) {
@@ -456,7 +495,7 @@
     predict.slice(3).forEach(e => putWord(...ahead(e)));
 
     // 再补近似匹配：不抢精确结果的首位，越常用插得越靠前
-    const approx = !tune.approx ? [] : fuzzyLookup(digits, locks, 0, 8)
+    const approx = !tune.approx || scheme === 'double' ? [] : fuzzyLookup(digits, locks, 0, 8)
       .map(f => ({ surface: f.e.surface, reading: f.e.reading, cost: single(f.e) + f.extra, kind: 'word' }))
       .concat(sentences(digits, locks, true).filter(s => s.similar)
         .map(s => ({ surface: s.surface, reading: s.reading, cost: s.cost, kind: 'sentence' })))
@@ -481,7 +520,7 @@
     for (let len = Math.min(n - 1, maxLen); len >= 1; len--) {
       lookup(digits.slice(0, len), locks, 0, len === 1 ? 20 : 8).forEach(e => put(e.surface, e.reading, len, 'partial'));
     }
-    Array.from(ROWS[digits[0]]).filter(k => !locks[0] || locks[0].includes(k)).slice(0, 5)
+    Array.from(rows[digits[0]]).filter(k => !locks[0] || locks[0].includes(k)).slice(0, 5)
       .forEach(k => put(k, k, 1, 'partial'));
     return out;
   }
@@ -541,5 +580,5 @@
     if (prev) bump(user.next[prev] ||= {}, surface);
   }
 
-  root.JaT9 = { tune, ROWS, modify, keysOf, toKata, load, candidates, associations, learn, loadUser, user, clock, size: () => count };
+  root.JaT9 = { tune, ROWS, DOUBLE_ROWS, setScheme, bestCost, modify, keysOf, toKata, load, candidates, associations, learn, loadUser, user, clock, size: () => count };
 })(typeof window !== 'undefined' ? window : globalThis);
