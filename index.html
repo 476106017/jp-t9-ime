@@ -28,6 +28,7 @@
   #composeRow { display:flex; align-items:center; }
   #compose { flex:1; min-width:0; }
   #codes { flex:none; max-width:40%; overflow:hidden; display:flex; justify-content:flex-end; padding:0 12px 0 8px; font-size:15px; letter-spacing:1px; color:var(--sub); }
+  #codes[hidden] { display:none; }
   #codes b { font-weight:700; color:var(--accent); }
   .key .long { position:absolute; top:3px; right:5px; font-size:14px; font-style:normal; line-height:1.1; color:var(--accent); }
   .key.cross { position:relative; }
@@ -105,6 +106,7 @@
   <label id="holdRow" class="slider"><span data-t="holdTime"></span><input type="range" id="hold" min="100" max="600" step="20"><output id="holdValue"></output></label>
   <label class="sep"><input type="checkbox" id="approx"> <span data-t="approx"></span></label>
   <label><input type="checkbox" id="phoneOrder"> <span data-t="phoneOrder"></span></label>
+  <label><input type="checkbox" id="showCodes"> <span data-t="showCodes"></span></label>
 </div>
 <textarea id="output" lang="ja" inputmode="none"></textarea>
 
@@ -164,6 +166,8 @@
   const ORDER = 'ja-t9-order';     // 数字顺序：'pad' 电脑小键盘（网页默认）| 'phone' 手机（安卓默认）
   const inApp = location.href.startsWith('file:///android_asset/');
   let numpad = !inApp;
+  const CODES = 'ja-t9-codes';     // 读音行右侧显示按过的数字，默认关
+  let showCodes = false;
   // 按键编码固定按 あ=1 … ら=9；小键盘顺序下，键面数字上下两排对调。这个换算正反通用
   const digit = code => (numpad && '123789'.includes(code) ? '789123'['123789'.indexOf(code)] : code);
 
@@ -173,6 +177,7 @@
     JaT9.tune.approx = read(APPROX) !== 'off';
     const saved = Number(read(HOLD));
     holdMs = saved >= 100 && saved <= 600 ? saved : 200;
+    showCodes = read(CODES) === 'on';
     numpad = read(ORDER) ? read(ORDER) === 'pad' : !inApp;
     try { JaT9.loadUser(JSON.parse(read(STORE))); } catch (e) { JaT9.loadUser(null); }
   }
@@ -387,7 +392,8 @@
       return span;
     }));
     // 长按的数字用蓝色；设成右下角浊点键时没有长按，改为在数字后面跟一个蓝色 ^
-    $('codes').replaceChildren(...Array.from(digits).flatMap(c => {
+    $('codes').hidden = !showCodes;
+    $('codes').replaceChildren(...Array.from(showCodes ? digits : '').flatMap(c => {
       const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
       const short = Object.keys(LONG).find(k => LONG[k][0] === c);   // 浊音编码对应的按键
       if (!short) return [make('span', digit(c))];
@@ -596,6 +602,13 @@
     try { localStorage.setItem(ORDER, numpad ? 'pad' : 'phone'); } catch (e) {}
     $('phoneOrder').blur();
     applyMode();
+    render();
+  };
+  $('showCodes').checked = showCodes;
+  $('showCodes').onchange = () => {
+    showCodes = $('showCodes').checked;
+    try { localStorage.setItem(CODES, showCodes ? 'on' : 'off'); } catch (e) {}
+    $('showCodes').blur();
     render();
   };
   $('approx').checked = JaT9.tune.approx;
