@@ -24,7 +24,7 @@
   #compose .caret { display:inline-block; width:2px; height:20px; margin:0 4px; vertical-align:middle; background:var(--accent); animation:blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity:0; } }
   #compose { cursor:text; font-size:17px; }
-  .key .long { position:absolute; top:2px; right:5px; font-size:15px; line-height:1.1; color:var(--accent); }
+  .key .long { position:absolute; top:3px; right:5px; font-size:14px; font-style:normal; line-height:1.1; color:var(--accent); }
   .key.cross { position:relative; }
   .key.held { background:var(--accent); color:#fff; }
   .key.held small { color:#fff; }
@@ -39,11 +39,9 @@
   #panel .sep { margin-top:6px; padding-top:6px; border-top:1px solid var(--panel); line-height:1.6; }
   .key .num { position:absolute; top:2px; left:5px; font-size:14px; line-height:1.1; font-style:normal; color:var(--sub); }
   .key.held .num, .key.held .long { color:#fff; }
-  .key .long.small { top:auto; right:auto; bottom:2px; left:5px; font-size:14px; }
-  .key .roman { position:absolute; bottom:2px; right:6px; font-size:17px; line-height:1.1; font-style:normal; font-weight:700; color:var(--text); }
-  .key.held .roman { color:#fff; }
   #main.mode-num .key.cross small, #main.mode-num .key.cross em { display:none; }
-  #main.mode-num .key.cross span { font-size:26px; }
+  #main.mode-num .key.cross { padding:0; }
+  #main.mode-num .key.cross span { font-size:26px; font-weight:400; }
   #mode span { flex-direction:row; }
   #mode b { font-weight:400; color:var(--sub); font-size:14px; padding:0 2px; }
   #mode b.on { color:var(--accent); font-weight:700; font-size:18px; }
@@ -62,16 +60,19 @@
   #main { position:relative; display:grid; grid-template-columns:.8fr repeat(3,1fr) .9fr; grid-template-rows:repeat(4,64px); gap:6px; padding:0 6px; }
   #side { grid-column:1; grid-row:1 / 4; overflow-y:auto; background:var(--fn); border-radius:7px; scrollbar-width:none; touch-action:pan-y; }
   #side button { display:block; width:100%; height:40px; border:0; border-bottom:1px solid var(--panel); background:none; color:var(--text); font:inherit; font-size:17px; cursor:pointer; }
+  #side .reading { padding:0; font-weight:700; white-space:nowrap; }
+  #side small { margin-left:4px; font-size:13px; font-weight:400; color:var(--sub); }
   .key { border:0; border-radius:7px; background:var(--key); color:var(--text); font:inherit; font-size:20px; cursor:pointer;
          box-shadow:0 1px 0 rgba(0,0,0,.28); display:flex; flex-direction:column; align-items:center; justify-content:center; touch-action:none; }
   .key small { font-size:10px; color:var(--sub); letter-spacing:1px; }
-  /* 假名键：四周标出这个键包含的其他假名 */
-  .key.cross { display:grid; grid-template:repeat(3,1fr) / repeat(3,1fr); place-items:center; padding:3px 6px; }
-  .cross span { grid-area:2 / 2; line-height:1; }
-  .cross small { font-size:14px; line-height:1; letter-spacing:0; }
-  .cross .d1 { grid-area:2 / 1; } .cross .d2 { grid-area:1 / 2; } .cross .d3 { grid-area:2 / 3; } .cross .d4 { grid-area:3 / 2; }
+  /* 假名键：中间是行的罗马字，下面一排是这个键包含的假名 */
+  .key.cross { gap:5px; padding:10px 0 0; }
+  .cross span { font-size:23px; font-weight:700; line-height:1; }
+  #main:not(.mode-num) .key.cross[data-code="1"] span { font-size:19px; line-height:23px; }   /* 五个字母，略小才放得下 */
+  .cross span i { font-style:normal; color:var(--accent); }
+  .key.held span i { color:#fff; }
+  .cross small { font-size:13px; line-height:1; letter-spacing:0; white-space:nowrap; }
   .key.fn { background:var(--fn); font-size:16px; }
-  .cross span { font-size:23px; }
   .key:active, .key.press { filter:brightness(.88); }
   #popup { position:absolute; z-index:3; min-width:56px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.3); display:none; pointer-events:none; background:var(--accent); color:#fff; font-size:24px; border-radius:8px; padding:6px 14px; transform:translate(-50%,-100%); }
   #grid { display:none; position:absolute; inset:-44px 0 0; background:var(--panel); padding:6px 44px 6px 6px; overflow-y:auto; flex-wrap:wrap; align-content:flex-start; gap:6px; z-index:2; touch-action:pan-y; }
@@ -80,7 +81,9 @@
   body.ime { height:auto; max-width:none; background:var(--panel); }
   body.ime header, body.ime #panel, body.ime #output, body.ime #help { display:none; }
   body.ime.land #main { grid-template-rows:repeat(4,40px); gap:4px; }
-  body.ime.land .key.cross small, body.ime.land .key.cross em { display:none; }
+  body.ime.land .key.cross { gap:2px; padding:0; }
+  body.ime.land #main .key.cross span { font-size:18px; line-height:1; }
+  body.ime.land .key.cross em { display:none; }
   body.ime.land #side button { height:32px; }
   #help { font-size:12px; color:var(--sub); padding:6px 12px 0; line-height:1.5; }
 </style>
@@ -322,6 +325,13 @@
     assoc = SYMBOLS.slice(); prev = '';
     render();
   }
+  // 左栏读音的罗马字，顺序与 JaT9.ROWS 对应；小假名用同音的写法，靠后面的假名区分大小
+  const ROMAJI = {
+    '1': 'a i u e o', 'a': 'a i u e o vu', '2': 'ka ki ku ke ko', 'b': 'ga gi gu ge go',
+    '3': 'sa shi su se so', 'c': 'za ji zu ze zo', '4': 'ta chi tsu te to', 'd': 'da ji zu de do tsu',
+    '5': 'na ni nu ne no', '6': 'ha hi fu he ho', 'f': 'ba bi bu be bo pa pi pu pe po', '7': 'ma mi mu me mo',
+    '8': 'ya yu yo', 'h': 'ya yu yo', '9': 'ra ri ru re ro', '0': 'wa wo n -', 'i': 'wa'
+  };
   function renderSide() {
     const items = [];
     let pos = -1;   // 第一个还没指定假名的位置
@@ -331,14 +341,21 @@
       for (let i = 0; i < digits.length; i++) if (!locks[i]) { pos = i; break; }
     }
     if (digits && pos >= 0) {
-      for (const k of JaT9.ROWS[digits[pos]]) items.push([show(k), () => { locks[pos] = k; render(); }]);
+      const romaji = ROMAJI[digits[pos]].split(' ');
+      Array.from(JaT9.ROWS[digits[pos]]).forEach((k, i) => items.push([romaji[i], () => { locks[pos] = k; render(); }, show(k)]));
     } else if (!digits) {
       const symbols = mode === 'num' ? ['.', ',', '-', '+', ':', '/', '%', '¥'] : ['、', '。', '？', '！', '…', '「', '」', 'ー', '〜'];
       for (const p of symbols) items.push([p, () => punct(p)]);
     }
-    side.replaceChildren(...items.map(([label, fn]) => {
+    side.replaceChildren(...items.map(([label, fn, kana]) => {
       const b = document.createElement('button');
       b.textContent = label;
+      if (kana) {
+        const s = document.createElement('small');
+        s.textContent = kana;
+        b.className = 'reading';
+        b.append(s);
+      }
       b.onclick = fn;
       return b;
     }));
@@ -428,15 +445,12 @@
     [2, 4, '、。', '？！', 'punct'], [3, 4, 'わ', '', 'kana', '0'], [4, 4, '空格', '', 'space'],
     [5, 1, '⌫', '', 'back'], [5, 2, '重输', '', 'clear'], [5, '3 / 5', '换行', '', 'enter'], [1, 4, '', '', 'mode']
   ];
-  // 每个键包含的假名，标在键面上：中、左、上、右、下
-  const FACE = {
-    '1': 'あいうえお', '2': 'かきくけこ', '3': 'さしすせそ', '4': 'たちつてと', '5': 'なにぬねの',
-    '6': 'はひふへほ', '7': 'まみむめも', '8': 'や ゆ よ', '9': 'らりるれろ', '0': 'わをんー '
-  };
+  // 键面中间的罗马字，竖线后面是长按才有的浊音、半浊音，显示成蓝色；下面一排假名取自 JaT9.ROWS
+  const ROMAN = { '1': 'aiueo', '2': 'k|g', '3': 's|z', '4': 't|d', '5': 'n', '6': 'h|bp', '7': 'm', '8': 'y', '9': 'r', '0': 'w' };
 
   // 长按后的编码和浮框提示
   const LONG = {
-    '1': ['a', '小'], '2': ['b', '゛'], '3': ['c', '゛'], '4': ['d', '゛小'], '6': ['f', '゛゜'], '8': ['h', '小'], '0': ['i', '小']
+    '1': ['a', '小'], '2': ['b', '゛'], '3': ['c', '゛'], '4': ['d', '゛っ'], '6': ['f', '゛゜'], '8': ['h', '小'], '0': ['i', '小']
   };
 
   function bindKana(el, key) {
@@ -464,7 +478,7 @@
       if (long && voice === 'long' && mode !== 'num') timer = setTimeout(() => {
         held = true;
         el.classList.add('held');
-        bubble(long[1]);
+        bubble(show(long[1]));
       }, holdMs);
     };
     el.onpointerup = () => {
@@ -491,31 +505,20 @@
     if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); }
     if (kind === 'kana') {
       b.classList.add('cross');
-      for (let d = 1; d <= 4; d++) {
-        if (!FACE[arg][d].trim()) continue;
-        const s = document.createElement('small');
-        s.className = 'd' + d;
-        s.textContent = FACE[arg][d];
-        b.append(s);
-      }
-      const hint = LONG[arg]?.[1] || '';
-      for (const [text, cls] of [[hint.replace('小', ''), 'long'], [hint.includes('小') ? '小' : '', 'long small']]) {
-        if (!text) continue;
+      b.setAttribute('aria-label', label);
+      const row = document.createElement('small');
+      row.textContent = JaT9.ROWS[arg];
+      b.append(row);
+      const corner = arg === '0' ? '' : LONG[arg]?.[1].replace(/[゛゜]/g, '');   // 浊音已用蓝色字母表示，角上只标小假名；ゎ 极少用，不标
+      if (corner) {
         const s = document.createElement('em');
-        s.className = cls;
-        s.textContent = text;
+        s.className = 'long';
+        s.textContent = s.dataset.hira = corner;
         b.append(s);
       }
       const num = document.createElement('em');
       num.className = 'num';
       b.dataset.code = arg;
-      const roman = { '1': 'a', '0': 'w', '2': 'k', '3': 's', '4': 't', '5': 'n', '6': 'h', '7': 'm', '8': 'y', '9': 'r' }[arg];
-      if (roman) {
-        const r = document.createElement('em');
-        r.className = 'roman';
-        r.textContent = roman;
-        b.append(r);
-      }
       b.append(num);
       bindKana(b, arg);
     }
@@ -597,11 +600,17 @@
     for (const b of main.querySelectorAll('.key.cross')) {
       const label = digit(b.dataset.code);
       b.querySelector('.num').textContent = label;
-      for (const el of b.querySelectorAll('span, small')) {
-        el.dataset.hira ||= el.textContent;
-        el.textContent = show(el.dataset.hira);
+      b.querySelector('small').textContent = show(JaT9.ROWS[b.dataset.code]);
+      const corner = b.querySelector('.long');
+      if (corner) corner.textContent = show(corner.dataset.hira);
+      const [plain, voiced] = ROMAN[b.dataset.code].split('|');
+      const span = b.querySelector('span');
+      span.textContent = mode === 'num' ? label : plain;
+      if (voiced && mode !== 'num') {
+        const i = document.createElement('i');
+        i.textContent = voiced;
+        span.append(i);
       }
-      if (mode === 'num') b.querySelector('span').textContent = label;
       b.querySelector('.num').style.display = mode === 'num' ? 'none' : '';
     }
     $('mode').firstChild.replaceChildren(...['あ', 'ア', '1'].map((label, i) => {
@@ -651,7 +660,7 @@
     p.timer = setTimeout(() => {
       p.held = true;
       el.classList.add('held');
-      popup.textContent = LONG[code][1];
+      popup.textContent = show(LONG[code][1]);
       popup.style.display = 'block';
       popup.style.left = el.offsetLeft + el.offsetWidth / 2 + 'px';
       popup.style.top = el.offsetTop + 'px';

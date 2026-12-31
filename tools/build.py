@@ -11,7 +11,7 @@ import re
 import sys
 
 src = pathlib.Path(sys.argv[1])
-keep = int(sys.argv[2]) if len(sys.argv) > 2 else 220_000
+keep = int(sys.argv[2]) if len(sys.argv) > 2 else 400_000
 out = pathlib.Path(__file__).resolve().parent.parent / "mozc-data.js"
 
 kana = re.compile(r"^[ぁ-ゔー]+$")
